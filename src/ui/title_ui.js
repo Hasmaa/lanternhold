@@ -1,0 +1,139 @@
+// The menu under the title's 3D letters. The scene itself is IsoMenu (menu.js).
+//   TitleUI.show()   TitleUI.refresh()
+//   TitleUI.go({ mode, island, difficulty })   or go('resume')   starts a run from the title
+//   TitleUI.chart({ mode })                    opens the sea chart through the mist
+// Owner: shell.
+'use strict';
+
+globalThis.TitleUI = (() => {
+  const { h, icon, btn } = Shell,
+    U = { scene: null };
+  const MODE = { endless: 'Endless', daily: 'Daily island' };
+  // Starts a run. On the island behind the title the camera simply stays; any other island is reached through the mist.
+  U.go = async (what) => {
+    const s = U.scene;
+    if (!s || s.leaving || U.busy) return;
+    const was = s.biome;
+    if (!(what === 'resume' ? SagaLink.resume() : SagaLink.start(what))) {
+      Shell.cue('deny');
+      Shell.note('That island is not open yet');
+      return;
+    }
+    const r = SagaLink.run(),
+      R = globalThis.Run || {};
+    if (r.biome === was && (R.seed === null || R.seed === undefined) && W3.on) {
+      s.leave();
+      return;
+    }
+    U.busy = true;
+    await Shell.mist(1, 620);
+    U.busy = false;
+    s.cross();
+    Shell.arrive();
+  };
+  U.chart = async (o = {}) => {
+    if (U.busy || !U.scene) return;
+    U.busy = true;
+    await Shell.mist(1, 480);
+    U.busy = false;
+    Shell.closeAll();
+    if (U.scene) ChartUI.open(o);
+    Shell.mist(0, 800);
+  };
+  U.refresh = () => {
+    const s = Shell.stack.find((q) => q.name === 'title');
+    if (s) s.redraw();
+  };
+  U.show = () => {
+    if (!Shell.on || Shell.is('title')) return;
+    const word = SagaLink.fresh() ? null : SagaLink.say('title'),
+      line = word && word.lines[0];
+    Shell.open('title', {
+      title: 'Lanternhold',
+      back: false,
+      quiet: true,
+      modal: false,
+      build: (el) => {
+        const saved = SagaLink.saved(),
+          fresh = SagaLink.fresh(),
+          nx = SagaLink.island(SagaLink.next()),
+          day = SagaLink.daily(),
+          end = SagaLink.endless(),
+          stars = SagaLink.totalStars(),
+          dif = (id) => (SagaLink.difficulties('hearthrock').find((d) => d.id === id) || {}).name || '';
+        const main = saved
+          ? btn('Continue', () => U.go('resume'), {
+              icon: 'play',
+              cls: 'gold big',
+              go: true,
+              cue: 'confirm',
+              sub: `${SagaLink.island(saved.island).name}, wave ${Math.min(saved.wave + 1, saved.waves)}  ·  ${MODE[saved.mode] || dif(saved.difficulty)}`,
+            })
+          : fresh
+            ? btn('Begin', () => U.go({ mode: 'campaign', island: 'hearthrock', difficulty: 'keeper' }), {
+                icon: 'lantern',
+                cls: 'gold big',
+                go: true,
+                cue: 'confirm',
+                sub: 'The first island, Hearthrock',
+              })
+            : btn('Continue', () => U.go({ mode: 'campaign', island: nx.id, difficulty: SagaLink.lastDifficulty() }), {
+                icon: 'play',
+                cls: 'gold big',
+                go: true,
+                cue: 'confirm',
+                sub: nx.stars ? `${nx.name} again` : `Next: ${nx.name}`,
+              });
+        const mode = (name, ic, sub, off, fn) =>
+            btn(name, fn, { icon: off ? 'lock' : ic, sub, off, cls: 'mode', cue: 'click' }),
+          endBest = Math.max(0, ...Object.values(end.best).map((b) => (b ? b.wave : 0)));
+        el.append(
+          h(
+            'p.tagline',
+            null,
+            line
+              ? [h('q', null, line.text), h('small', null, line.name)]
+              : 'Guard the lantern. Keep the seasons turning.',
+          ),
+          h(
+            'nav.menu',
+            null,
+            main,
+            h(
+              'div.modes',
+              null,
+              mode('Campaign', 'map', fresh ? 'The sea chart' : `${stars} of 15 stars`, false, () => U.chart()),
+              mode(
+                'Endless',
+                'loop',
+                end.open.length ? (endBest ? `Best: wave ${endBest}` : 'No last wave') : 'After Hearthrock',
+                !end.open.length,
+                () => U.chart({ mode: 'endless' }),
+              ),
+              mode(
+                'Daily',
+                'sun',
+                !day.open ? 'After Hearthrock' : day.record ? `Today: ${day.record.score}` : `Today: ${day.name}`,
+                !day.open,
+                () => U.chart({ mode: 'daily' }),
+              ),
+            ),
+            h(
+              'div.quiet',
+              null,
+              btn('Codex', () => CodexUI.open(), { icon: 'book', cls: 'plain', cue: 'none' }),
+              btn('Almanac', () => AlmanacUI.open(), {
+                icon: 'ember',
+                cls: 'plain',
+                cue: 'none',
+                key: SagaLink.embers() ? String(SagaLink.embers()) : null,
+              }),
+              btn('Settings', () => SettingsUI.open(), { icon: 'gear', cls: 'plain', cue: 'none' }),
+            ),
+          ),
+        );
+      },
+    });
+  };
+  return U;
+})();
