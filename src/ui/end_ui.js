@@ -403,7 +403,7 @@ globalThis.EndUI = (() => {
     const boss = !won && (g.enemies || []).find((e) => e.type === 'boss' && e.hp > 0 && !e.leaked),
       left = boss ? Math.max(1, Math.round((boss.hp / boss.maxHp) * 100)) : 0,
       need = starLives(g.maxLives || 20)[stats.stars - 1],
-      tip = won ? null : SagaLink.advice(by, g.gold);
+      tip = won ? null : SagaLink.advice(by, g.gold, !rows.length);
     const next =
         won && run.mode === 'campaign'
           ? SagaLink.islands().find((o) => o.id === SagaLink.next() && o.open && !o.stars)
@@ -521,7 +521,13 @@ globalThis.EndUI = (() => {
                   ].map(([ic, v, l]) => h('span', { title: l }, icon(ic), h('b', null, v), h('small', null, l))),
                 ),
               ),
-              h('section', null, h('h3', null, 'Damage'), damageChart(rows), giftRow(g)),
+              h(
+                'section',
+                null,
+                h('h3', null, 'Damage'),
+                rows.length ? damageChart(rows) : h('p', null, 'No tower hit anything.'),
+                giftRow(g),
+              ),
               by &&
                 h(
                   'section.best',

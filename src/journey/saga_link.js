@@ -424,8 +424,8 @@ globalThis.SagaLink = (() => {
     },
 
     // The one thing to try after a defeat. gold: what was left unspent. by: what took the most lives, { kind: 'foes' | 'bosses', id }, or null.
-    // { text, foe (it is about by), act: 'almanac' | 'story' | null, label }
-    advice(by, gold = 0) {
+    // idle: no tower did any damage. { text, foe (it is about by), act: 'almanac' | 'story' | null, label }
+    advice(by, gold = 0, idle = false) {
       const r = L.run(),
         page = by && get(() => G.Codex && G.Codex.get(by.kind, by.id), null),
         lost = get(() => P() && P().get().losses[r.island], 0),
@@ -436,6 +436,10 @@ globalThis.SagaLink = (() => {
       }
       if (gold >= 200) {
         out.text = `You still had ${Math.floor(gold)} gold. Spend it before you start the next wave.`;
+        out.foe = false;
+      }
+      if (idle && !out.foe) {
+        out.text = 'Build two or three towers beside the road before you start a wave. Archers cost the least.';
         out.foe = false;
       }
       if (r.mode === 'daily') return out; // everybody has the same tools there
