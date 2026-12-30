@@ -1847,8 +1847,12 @@ globalThis.W3 = (() => {
       back = W.scene.background;
     sortParts();
     for (let i = 0; i < 3; i++) {
-      if (i) yield;
-      else
+      // Without the flush the driver joins the parts into one pass again, and a pass with some 240 objects of 80 materials
+      // suddenly costs a third more than the same objects in two or three.
+      if (i) {
+        if (!W.onePass) R.getContext().flush();
+        yield;
+      } else
         sm.render = function (...a) {
           const was = cam.layers.mask; // not always the first part: the figures' own picture is drawn inside this one
           cam.layers.mask = ALL;
@@ -1860,12 +1864,14 @@ globalThis.W3 = (() => {
       R.autoClear = i === 0;
       sm.autoUpdate = false;
       if (i) W.scene.background = null; // a background colour clears the picture
+      W.scene.matrixWorldAutoUpdate = !i; // nothing in the world moves between the parts
       R.setRenderTarget(sceneRT);
       try {
         R.render(W.scene, cam);
       } finally {
         W.scene.background = back;
         sm.render = drawSun;
+        W.scene.matrixWorldAutoUpdate = true;
         sm.autoUpdate = true;
         R.autoClear = true;
         cam.layers.mask = mask;
@@ -1885,7 +1891,7 @@ globalThis.W3 = (() => {
     sm.autoUpdate = false;
     sm.needsUpdate = !W.shown || W.fresh || !(W.beat & 1);
     W.fresh = false;
-    if (W.slices > 1) yield* inParts(R, cam);
+    if (!W.onePass) yield* inParts(R, cam);
     else {
       R.setRenderTarget(sceneRT);
       R.render(W.scene, cam);

@@ -1744,6 +1744,10 @@
     };
     this.loopBus = g(1); // all players (ducked under stingers)
     this.loopCurve = { pts: [0, 1] };
+    this.bandBus = g(1); // the band as a whole: silent while a recording plays (recordings.js)
+    this.bandHall = g(1);
+    this.tapeBus = g(1); // the recording; it steps back under stingers like the band does
+    this.resting = Infinity; // from this moment the silent band plays no notes
     this.stingBus = g(1);
     this.busIn = g(1);
     this.hp = f('highpass', 45, 0.7); // nothing under 45 Hz
@@ -1763,7 +1767,10 @@
       /* a context without convolver support: dry only */
     }
     this.verbRet = g(0.62);
-    this.loopBus.connect(this.busIn);
+    this.loopBus.connect(this.bandBus);
+    this.bandBus.connect(this.busIn);
+    this.bandHall.connect(this.verbIn);
+    this.tapeBus.connect(this.pauseLp); // past the band's tone controls: a recording has its own
     this.stingBus.connect(this.busIn);
     this.verbIn.connect(this.verb);
     this.verb.connect(this.verbRet);
@@ -1881,7 +1888,7 @@
       p.mix.gain.value = fade ? 0 : 1;
       p.hall = c.createGain(); // the player's way into the hall fades with its mix, so an old key leaves no wash
       p.hall.gain.value = p.mix.gain.value;
-      p.hall.connect(this.verbIn);
+      p.hall.connect(this.bandHall);
       p.mixCurve = { pts: [t, fade ? 0 : 1] };
       if (fade) setCurve([p.mix.gain, p.hall.gain], p.mixCurve, t, [t + fade, 1]);
       p.mix.connect(this.loopBus);
@@ -1976,7 +1983,12 @@
     },
     // The loop bus: stingers and loud one-shots dip it, then it comes back.
     loopTo(now, pts) {
-      setCurve([this.loopBus.gain], this.loopCurve, now, pts);
+      setCurve([this.loopBus.gain, this.tapeBus.gain], this.loopCurve, now, pts);
+    },
+    // Brings the band in (1) or lets it fade away (0), with time constant tc. Silent, it keeps its place in the score.
+    band(on, now, tc) {
+      for (const b of [this.bandBus, this.bandHall]) b.gain.setTargetAtTime(on, now, tc);
+      this.resting = on ? Infinity : now + tc * 7;
     },
     release(p) {
       try {
@@ -2096,6 +2108,7 @@
     },
     // One sixteenth of one player. only: schedule just that stem's roles (filling in a bar after a stem change).
     scheduleStep(p, step, t, only) {
+      if (t > this.resting) return;
       const w = this.where(p, step);
       if (!w) return;
       const d = p.stepDur,
@@ -2489,6 +2502,7 @@
             e.mixTo(p, c.currentTime, [p.t0, 1]);
           }
       e.pump(c.currentTime, c.currentTime + LOOKAHEAD, (p, t) => this.onBar(p, t));
+      if (G.Recordings) G.Recordings.tick(this);
       if (!e.players.length && this.timer && this.phase === 'off') {
         clearInterval(this.timer);
         this.timer = null;
@@ -2548,6 +2562,7 @@
     },
     currentKey() {
       return (
+        (G.Recordings && G.Recordings.key) ||
         (this.pending && this.pending.key) ||
         (this.cur && this.cur.song.key) ||
         sceneKeys[this.mode] ||
@@ -2775,7 +2790,7 @@
       const p = this.cur,
         calm = this.phase === 'build';
       this.phase = phase;
-      if (this.eng && p && calm && phase === 'wave' && !this.pending) {
+      if (this.eng && p && calm && phase === 'wave' && !this.pending && !(G.Recordings && G.Recordings.now)) {
         const now = this.c.currentTime;
         this.eng.fill(p, now, nextBarTime(p.t0, p.stepDur * p.spb, now));
       }
@@ -2890,7 +2905,7 @@
     },
     chordPcs() {
       const p = this.cur;
-      if (!p || !this.c) return triadPcsCached(this.currentKey());
+      if (!p || !this.c || (G.Recordings && G.Recordings.key)) return triadPcsCached(this.currentKey());
       const w = this.eng.where(p, Math.max(0, Math.floor((this.c.currentTime - p.t0) / p.stepDur)));
       return w ? chordAt(w.bar, w.pos).pcs : p.pivot.pcs;
     },

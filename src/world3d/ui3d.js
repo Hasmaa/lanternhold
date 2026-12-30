@@ -54,8 +54,8 @@ globalThis.UI3 = (() => {
     tex,
     size,
     tick = 0,
-    gap = 0.0167, // seconds between two world pictures, smoothed
-    often = 2,
+    busy = 0, // seconds until the toolbar towers may move at full speed again
+    owed = 0, // toolbar towers that are due, in parts of one
     kit = null;
 
   // ---------- outlines: any 2D drawing traced into smooth closed loops, then turned into bevelled solids ----------
@@ -2266,10 +2266,11 @@ globalThis.UI3 = (() => {
       wet = W.uniforms.uWet.value,
       todo = [];
     tick++;
-    // Toolbar towers move at 30 pictures a second or more: with every world picture when those come slowly, else with every other.
-    if (dt > 0) gap += (Math.min(dt, 0.1) - gap) * 0.05;
-    if (gap > 0.024) often = 1;
-    else if (gap < 0.02) often = 2;
+    // Toolbar towers move at 30 pictures a second, whatever the pace of the world, and at 20 while the card is short of time.
+    // They take turns, so every picture has about the same number of them to draw.
+    busy = W.slices > 1 || W.slicing.late > 0.04 ? 4 : Math.max(0, busy - dt);
+    const wait = busy > 0 ? 1 / 20 : 1 / 30,
+      cards = [];
     let i = 0;
     for (const n in U3.cells) {
       const c = U3.cells[n];
@@ -2291,10 +2292,15 @@ globalThis.UI3 = (() => {
         c.hover ||
         c.selected ||
         c.armed ||
-        (tick + i) % (c.paint === 'card' ? often : c.every) === 0
+        W.sync ||
+        (c.paint !== 'card' && (tick + i) % c.every === 0)
       )
         todo.push(c);
+      else if (c.paint === 'card') cards.push(c);
     }
+    owed = Math.min(cards.length, owed + (cards.length * dt) / wait);
+    cards.sort((p, q) => q.acc - p.acc);
+    for (; owed >= 1 && cards.length; owed--) todo.push(cards.shift());
     W.hurry = false;
     if (!todo.length) return;
     // New pictures come after the others, as many as fit into a few ms. One that waits for its programs does not hold up the next.
