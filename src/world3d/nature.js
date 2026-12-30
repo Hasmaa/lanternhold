@@ -4725,6 +4725,7 @@
     }
   }
   // A click at a map point (world px): the thing nearest to it answers, and its name comes back for the sound.
+  W3.places = () => (plan && plan.scenes) || []; // the set pieces: { kind, c, r, x, y, yaw }, for villagers.js
   W3.poke = (sx, sy) => {
     if (!W || !plan || !plan.scenes) return '';
     const g = unproj(sx, sy),

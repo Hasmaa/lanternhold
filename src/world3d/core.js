@@ -2426,8 +2426,8 @@ globalThis.W3 = (() => {
     SCALES.length = 0;
     SCALES.push(...(W.handheld || small ? [0.5, 0.585] : []), 0.667, 0.75, 0.85, 1);
     if (dpr < 1.6 && !small) SCALES.forEach((v, i) => (SCALES[i] = Math.max(v, 0.8 + i * 0.05)));
-    // Below a pixel a point the picture is mush, whatever is made of it afterwards.
-    const least = Math.min(1, Math.max((dpr < 1.6 && small ? 0.75 : 1) / W.outPr, W.handheld || small ? 0 : 0.667));
+    // With much less than a pixel a point the picture is mush, whatever is made of it afterwards.
+    const least = Math.min(1, Math.max((W.handheld || small ? 0.75 : 1) / W.outPr, W.handheld || small ? 0 : 0.667));
     SCALES.splice(0, SCALES.length, ...SCALES.filter((v) => v > least + 0.03));
     SCALES.unshift(least);
   }
@@ -2436,7 +2436,7 @@ globalThis.W3 = (() => {
     Object.assign(W.gfx, W.QUALITY[name] || W.QUALITY.best);
     if (!W.ready) return;
     fit();
-    setScale(SCALES.length - 1); // the pace finds its size again from the top
+    setScale(W.handheld ? 0 : SCALES.length - 1); // the pace finds its size again, a tablet from below
     W.fresh = true;
   };
   function setScale(i) {
@@ -2520,8 +2520,8 @@ globalThis.W3 = (() => {
       }
       P.free.push(q);
     }
-    // No clock on this card (all of Safari on iPads): late pictures tell that it is too much, not by how much, so one size at a time.
-    if (!P.ext) P.ms.push(slicing.late > 0.12 ? BUDGET * 1.1 : BUDGET * 0.9);
+    // No clock on this card (all of Safari on iPads): late pictures tell that it is too much, and roughly by how much.
+    if (!P.ext) P.ms.push(BUDGET * (slicing.late > 0.4 ? 1.7 : slicing.late > 0.12 ? 1.1 : 0.9));
     while (P.ms.length > 24) P.ms.shift();
     if (P.ms.length < 12) return;
     // Two frames on the card at once overlap, and its clock then counts the same time twice. But then the card is never idle
@@ -2541,11 +2541,11 @@ globalThis.W3 = (() => {
       go = W.screenStep(
         P,
         dt,
-        W.outPr > 1.45 && P.at === 0 && W.slices >= slicing.most && slicing.late > 0.12,
+        W.outPr > 1.25 && P.at === 0 && W.slices >= slicing.most && slicing.late > 0.12,
         W.outPr < W.fullPr && P.at === top && W.slices === 1 && P.easy > 1,
       );
     if (go < 0) {
-      W.outPr = Math.max(1.4, W.outPr * 0.8);
+      W.outPr = Math.max(1.2, W.outPr * 0.8);
       setScale(0);
     } else if (go > 0) {
       W.outPr = Math.min(W.fullPr, W.outPr * 1.25);
@@ -2618,13 +2618,28 @@ globalThis.W3 = (() => {
       W.collect(fences.length);
     });
     const gaps = [];
-    let before = 0;
+    let before = 0,
+      probe = 0,
+      probeAt = 0;
     R.preRender = () => {
       const now = performance.now();
-      if (before && now - before < 60) gaps.push(now - before);
+      if (probe && !--probe) {
+        pace.page = now - before > 25 ? 33.3 : Math.min(pace.page, 16.7);
+        gaps.length = 0;
+      } else if (before && now - before < 60 && !probe) gaps.push(now - before);
       before = now;
       if (gaps.length >= 60) {
-        pace.page = Math.max(6, gaps.sort((a, b) => a - b)[12]); // a busy moment makes gaps longer, so not the middle one
+        // A busy moment makes gaps longer, so not the middle one.
+        const p = Math.max(6, gaps.sort((a, b) => a - b)[12]);
+        // 30 a second is what a card shows that cannot keep up, and also what an iPad shows that saves its battery. Mistaking the
+        // first for the second is a trap: nothing counts as late any more, and it stays slow. So the world rests for a few page
+        // frames, and how fast they come tells.
+        if (p < 18) pace.page = p;
+        else if (p > 28 && now > probeAt && W.shown && !W.sync) {
+          probeAt = now + 90000;
+          W.rest = 10;
+          probe = 8; // while it still rests
+        }
         gaps.length = 0;
       }
       held = full();
@@ -2679,6 +2694,7 @@ globalThis.W3 = (() => {
     // The world itself, with all that walks and turns in it, keeps 27 pictures a second. What is still too much then gets fewer
     // pixels. So 2 slices at 60 a second, 4 at 120, and 1 when an iPad saves its battery and shows only 30.
     slicing.most = Math.max(1, Math.min(6, Math.floor(37 / pace.page)));
+    if (W.handheld && pace.at === 0 && W.outPr <= 1.25) slicing.most++; // nothing else is left to give
     slicing.n = Math.min(slicing.n, slicing.most);
     if (raw > 0 && raw < 250) W.sliceStep(slicing, raw / 1000, missed);
     slicing.missed = missed;
@@ -2889,7 +2905,7 @@ globalThis.W3 = (() => {
     preserveAlpha(R);
     R.info.autoReset = false; // reset once per frame, so stats count every pass
     fit();
-    setScale(W.handheld ? 2 : 0);
+    setScale(0);
     pace.hold = 3;
     W.scene = new T.Scene();
     W.scene.background = new T.Color(0x0b2a3c);
