@@ -1,7 +1,7 @@
 // Settings, the pause menu, the keys page and the sound test. Owner: shell.
 //   SettingsUI.open(tab?)   SettingsUI.pause()   SettingsUI.help()      from the title, the chart or a run
 // A run opens them with S or the gear button, Esc and H. Any module's TDSettings.register(...) shows up here by its group:
-// 'audio' under Sound, 'screen' under Screen, 'controls' under Controls, 'game' or 'general' under Game.
+// 'audio' under Sound, 'screen' under Graphics, 'controls' under Controls, 'game' or 'general' under Game, 'dev' under Developer.
 'use strict';
 
 globalThis.SettingsUI = (() => {
@@ -10,9 +10,10 @@ globalThis.SettingsUI = (() => {
     set = (k, v) => TDSettings.set(k, v);
   const TABS = [
     ['sound', 'Sound', 'sound'],
-    ['screen', 'Screen', 'screen'],
+    ['screen', 'Graphics', 'screen'],
     ['controls', 'Controls', 'keys'],
     ['game', 'Game', 'lantern'],
+    ['dev', 'Developer', 'gear'],
   ];
   const HOME = {
     audio: 'sound',
@@ -22,9 +23,19 @@ globalThis.SettingsUI = (() => {
     game: 'game',
     gameplay: 'game',
     general: 'game',
+    dev: 'dev',
   };
   const VOL = ['masterVolume', 'musicVolume', 'sfxVolume', 'uiVolume', 'ambienceVolume'],
-    DONE = new Set([...VOL, 'coachTips', 'storyScenes', 'pauseOnBlur', 'unlockAll', 'reduceMotion']);
+    DONE = new Set([
+      ...VOL,
+      'coachTips',
+      'storyScenes',
+      'pauseOnBlur',
+      'unlockAll',
+      'reduceMotion',
+      'quality',
+      'devOptions',
+    ]);
   const LAYERS = [
     ['rain', 'Rain'],
     ['drops', 'Drops'],
@@ -229,6 +240,46 @@ globalThis.SettingsUI = (() => {
         ),
       );
 
+  // The Developer page is there when it is switched on, or when something on it is set already.
+  const muted = () => [
+    ...Object.entries((typeof Ambience !== 'undefined' && Ambience.layers) || {}).filter(([, v]) => !v),
+    ...Object.entries(Sfx.off || {}).filter(([, v]) => v),
+  ];
+  const dev = () => !!(get('devOptions') || get('unlockAll') || muted().length);
+  // Without the page nothing on it may stay changed, or nobody could find it again.
+  function devOff() {
+    set('devOptions', false);
+    set('unlockAll', false);
+    set('perfBox', false);
+    set('hoverSfx', false);
+    if (typeof Ambience !== 'undefined' && Ambience.layers) {
+      for (const k in Ambience.layers) Ambience.layers[k] = true;
+      Ambience.apply(false);
+    }
+    for (const k in Sfx.off || {}) Sfx.off[k] = false;
+    W3.setQuality(get('quality'));
+    saveSettings();
+  }
+  const LEVELS = {
+    best: 'The sharpest picture with every effect.',
+    balanced: 'Every effect except sea reflections. A little less sharp, and runs faster.',
+    fast: 'For slower devices. Less sharp, without grass, reflections, light beams and glow.',
+  };
+  const EFFECTS = [
+    ['ao', 'Shading in corners'],
+    ['con', 'Contact shadows'],
+    ['soft', 'Soft shadow edges'],
+    ['air', 'Light beams and mist'],
+    ['mirror', 'Sea reflections'],
+    ['grass', 'Grass'],
+  ];
+  const chips = (list, on, fn) =>
+    h(
+      'div.chips',
+      null,
+      list.map(([k, l]) => toggle(l, on(k), (v) => fn(k, v), '', true)),
+    );
+
   const PAGE = {
     sound: () => [
       toggle(
@@ -245,75 +296,69 @@ globalThis.SettingsUI = (() => {
         return slider(d.label, get(k) / (d.max || 1), (v) => set(k, v * (d.max || 1)), d.tip);
       }),
       rest('sound'),
-      typeof Ambience !== 'undefined' &&
-        Ambience.layers && [
-          head('Weather and wildlife'),
+    ],
+    screen: (s) => {
+      const q = TDSettings.list().find((d) => d.key === 'quality');
+      return [
+        h(
+          'div.set.quality',
+          null,
+          h('span.nm', null, q.label, h('small', null, LEVELS[q.value] || LEVELS.best)),
           h(
-            'div.chips',
+            'span.pick',
             null,
-            LAYERS.filter(([k]) => k in Ambience.layers).map(([k, l]) =>
-              toggle(
-                l,
-                Ambience.layers[k],
-                (v) => {
-                  Ambience.layers[k] = v;
-                  Ambience.apply(false);
-                  saveSettings();
+            q.options.map((o) =>
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'aria-pressed': String(o.value === q.value),
+                  onclick: () => {
+                    dofOn = bloomOn = W3.QUALITY[o.value].lens;
+                    saveSettings();
+                    set('quality', o.value);
+                    s.redraw();
+                    Shell.focus(document.querySelector('.quality [aria-pressed=true]'));
+                  },
                 },
-                '',
-                true,
+                o.label,
               ),
             ),
           ),
-        ],
-      Sfx.off && [
-        head('Effects by group'),
-        h(
-          'div.chips',
-          null,
-          GROUPS.map(([k, l]) =>
-            toggle(
-              l,
-              !Sfx.off[k],
-              (v) => {
-                Sfx.off[k] = !v;
-                saveSettings();
-              },
-              '',
-              true,
-            ),
-          ),
         ),
-      ],
-      h(
-        'div.row',
-        null,
-        btn('Listen to each sound', () => test(), { icon: 'note' }),
-      ),
-    ],
-    screen: () => [
-      document.fullscreenEnabled &&
         toggle(
-          'Full screen',
-          !!document.fullscreenElement,
+          'Depth of field',
+          dofOn,
           (v) => {
-            const p = v ? document.documentElement.requestFullscreen() : document.exitFullscreen();
-            if (p && p.catch) p.catch(() => Shell.note('The browser did not allow full screen'));
+            dofOn = v;
+            saveSettings();
           },
-          'Play on the whole screen',
+          'Blurs what is near and far, like a photo of a model',
         ),
-      toggle(
-        'Depth of field',
-        dofOn,
-        (v) => {
-          dofOn = v;
-          saveSettings();
-        },
-        'Blurs what is near and far, like a photo of a model',
-      ),
-      rest('screen'),
-    ],
-    controls: () => [
+        toggle(
+          'Glow',
+          bloomOn,
+          (v) => {
+            bloomOn = v;
+            saveSettings();
+          },
+          'Light spreads around fire, windows and spells',
+        ),
+        document.fullscreenEnabled &&
+          toggle(
+            'Full screen',
+            !!document.fullscreenElement,
+            (v) => {
+              const p = v ? document.documentElement.requestFullscreen() : document.exitFullscreen();
+              if (p && p.catch) p.catch(() => Shell.note('The browser did not allow full screen'));
+            },
+            'Play on the whole screen',
+          ),
+        rest('screen'),
+      ];
+    },
+    controls: () => [rest('controls'), keysPage()],
+    game: (s) => [
       toggle(
         'Start waves automatically',
         autoWave,
@@ -330,10 +375,6 @@ globalThis.SettingsUI = (() => {
         (v) => set('pauseOnBlur', v),
         'The game pauses when you switch to another window',
       ),
-      rest('controls'),
-      keysPage(),
-    ],
-    game: (s) => [
       toggle(
         'Tips from Lumen',
         get('coachTips') !== false,
@@ -345,12 +386,6 @@ globalThis.SettingsUI = (() => {
         get('storyScenes') !== false,
         (v) => set('storyScenes', v),
         'Conversations before and after an island. The codex keeps those you have seen',
-      ),
-      toggle(
-        'Everything unlocked',
-        !!get('unlockAll'),
-        (v) => set('unlockAll', v),
-        'Opens every island, tower and ability. Stars and embers still count',
       ),
       rest('game'),
       h(
@@ -387,6 +422,62 @@ globalThis.SettingsUI = (() => {
       ),
       !SagaLink.keeps() &&
         h('p.dim', null, 'This browser does not let the game save. Progress lasts until you close the page.'),
+      toggle(
+        'Developer options',
+        dev(),
+        (v) => {
+          if (v) set('devOptions', true);
+          else devOff();
+          s.redraw();
+        },
+        'Adds a page for testing the game. Turning it off sets everything on that page back',
+      ),
+    ],
+    dev: () => [
+      toggle(
+        'Everything unlocked',
+        !!get('unlockAll'),
+        (v) => set('unlockAll', v),
+        'Opens every island, tower and ability. Stars and embers still count',
+      ),
+      rest('dev'),
+      head('Graphics effects, until the page is closed'),
+      chips(
+        EFFECTS,
+        (k) => W3.gfx[k],
+        (k, v) => {
+          W3.gfx[k] = v;
+        },
+      ),
+      typeof Ambience !== 'undefined' &&
+        Ambience.layers && [
+          head('Weather and wildlife sounds'),
+          chips(
+            LAYERS.filter(([k]) => k in Ambience.layers),
+            (k) => Ambience.layers[k],
+            (k, v) => {
+              Ambience.layers[k] = v;
+              Ambience.apply(false);
+              saveSettings();
+            },
+          ),
+        ],
+      Sfx.off && [
+        head('Sound effects by group'),
+        chips(
+          GROUPS,
+          (k) => !Sfx.off[k],
+          (k, v) => {
+            Sfx.off[k] = !v;
+            saveSettings();
+          },
+        ),
+      ],
+      h(
+        'div.row',
+        null,
+        btn('Listen to each sound', () => test(), { icon: 'note' }),
+      ),
     ],
   };
 
@@ -429,7 +520,7 @@ globalThis.SettingsUI = (() => {
               h(
                 'nav.tabs',
                 { role: 'tablist' },
-                TABS.map(([id, name, ic]) =>
+                TABS.filter(([id]) => id !== 'dev' || dev()).map(([id, name, ic]) =>
                   h(
                     'button',
                     { type: 'button', role: 'tab', 'aria-selected': String(id === at), onclick: () => pick(id) },

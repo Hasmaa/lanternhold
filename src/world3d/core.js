@@ -64,6 +64,52 @@ globalThis.W3 = (() => {
     typeof navigator !== 'undefined' &&
     (/iPad|iPhone|Android/.test(navigator.userAgent || '') ||
       (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1));
+  // How much the picture may cost, chosen in the settings ('quality'). Nearly all of it is the number of pixels; a single effect
+  // is worth 2 to 5 of 100. So the middle level keeps them and draws fewer pixels, and only the last one drops effects.
+  // out: x on the sharpness of the finished world (the interface always stays sharp); small: whether the scene may be drawn very
+  // small; ao: occlusion and bounce light; air: beams and mist; con: contact shadows; mirror: the sea's reflections; grass;
+  // soft: shadows with a soft edge; sunEvery: the sun's shadow map is drawn every so many pictures; lens: depth of field and
+  // glow, what their two switches are set to when the level is picked.
+  W.QUALITY = {
+    best: {
+      out: 1,
+      small: false,
+      ao: true,
+      air: true,
+      con: true,
+      mirror: true,
+      grass: true,
+      soft: true,
+      sunEvery: 2,
+      lens: true,
+    },
+    balanced: {
+      out: 0.7,
+      small: false,
+      ao: true,
+      air: true,
+      con: true,
+      mirror: false,
+      grass: true,
+      soft: true,
+      sunEvery: 2,
+      lens: true,
+    },
+    fast: {
+      out: 0.5,
+      small: true,
+      ao: false,
+      air: false,
+      con: false,
+      mirror: false,
+      grass: false,
+      soft: false,
+      sunEvery: 4,
+      lens: false,
+    },
+  };
+  W.gfx = Object.assign({}, W.QUALITY.best, W.QUALITY[globalThis.TDSettings?.get('quality')]);
+  globalThis.TDSettings?.onChange((k, v) => k === 'quality' && W.setQuality(v));
   W.register = (name, mod) => {
     mod.name = name;
     W.modules.push(mod);
@@ -1169,7 +1215,7 @@ globalThis.W3 = (() => {
       az = Math.atan2(0.58, -0.62) + ((6 * dayPhase - 3 + 2.5 * Math.sin(time / 47)) * Math.PI) / 180;
     W.sunDir.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     sun.position.set(...lightCentre).addScaledVector(W.sunDir, 900);
-    sun.shadow.radius = frameNo % 64;
+    sun.shadow.radius = W.gfx.soft ? frameNo % 64 : -1; // below 0: one look into the map a pixel, see getShadow
   }
   const CDL = ['winter', 'spring', 'summer', 'autumn'];
   function stepMood(game, dt) {
@@ -1479,7 +1525,7 @@ globalThis.W3 = (() => {
         a /= aw;
         // Contact shadow: a short walk towards the sun through the depth image.
         float con = 1.;
-        if (f > .08) { float j = ign(gl_FragCoord.xy + 3.); vec3 s = p + n * .25;
+        if (f > .08 && uCon > 0.) { float j = ign(gl_FragCoord.xy + 3.); vec3 s = p + n * .25;
           for (int i = 0; i < 14; i++) { float d = (float(i) + j) / 14.; d = .25 + 9. * d * d; vec3 q = s + uSunV * d; float z = -texture2D(tD, q.xy / uView + .5).x * uRange - q.z; if (z > .8 + d * .1 && z < 6.) { con = smoothstep(3., 9., d); break; } } con = mix(1., con, uCon); }
         vec3 alb = c * (1. - f) / uAmb;
         // A figure is lit from within a little, so this guess comes out too bright. Capped channel by channel it would turn
@@ -1879,6 +1925,16 @@ globalThis.W3 = (() => {
       }
     }
   }
+  // What a pass that is switched off leaves behind: no light added (rgb 0), nothing darkened (a 1).
+  function blank(rt) {
+    const R = W.renderer,
+      c = R.getClearColor(new W.T.Color()),
+      a = R.getClearAlpha();
+    R.setRenderTarget(rt);
+    R.setClearColor(0x000000, 1);
+    R.clear();
+    R.setClearColor(c, a);
+  }
   function* post() {
     const R = W.renderer,
       cam = W.camera,
@@ -1889,7 +1945,7 @@ globalThis.W3 = (() => {
       tmp = V3 || (V3 = new W.T.Vector3());
     const sm = R.shadowMap;
     sm.autoUpdate = false;
-    sm.needsUpdate = !W.shown || W.fresh || !(W.beat & 1);
+    sm.needsUpdate = !W.shown || W.fresh || W.beat % W.gfx.sunEvery === 0;
     W.fresh = false;
     if (!W.onePass) yield* inParts(R, cam);
     else {
@@ -1905,13 +1961,15 @@ globalThis.W3 = (() => {
     viewU.uCam.value.copy(cam.matrixWorld);
     pAO.uniforms.tS.value = sceneRT.texture;
     draw(pLin, linRT);
-    draw(pAO, aoRT);
-    for (const step of [1, 2])
-      for (const x of [1, 0]) {
-        pBlur.uniforms.tA.value = (x ? aoRT : aoRT2).texture;
-        pBlur.uniforms.uDir.value.set((x * step) / aoRT.width, ((1 - x) * step) / aoRT.height);
-        draw(pBlur, x ? aoRT2 : aoRT);
-      }
+    if (W.gfx.ao) {
+      draw(pAO, aoRT);
+      for (const step of [1, 2])
+        for (const x of [1, 0]) {
+          pBlur.uniforms.tA.value = (x ? aoRT : aoRT2).texture;
+          pBlur.uniforms.uDir.value.set((x * step) / aoRT.width, ((1 - x) * step) / aoRT.height);
+          draw(pBlur, x ? aoRT2 : aoRT);
+        }
+    } else blank(aoRT);
     const u = pVol.uniforms,
       c = pComp.uniforms,
       shadow = sun.shadow.map && sun.shadow.map.depthTexture;
@@ -1921,10 +1979,12 @@ globalThis.W3 = (() => {
     u.uHaze.value.copy(mood.haze).lerp(mood.sky, 0.7);
     u.uShaft.value = v.shaft;
     u.uMist.value = v.mist;
-    draw(pAir, airRT);
-    draw(pVol, volRT);
-    pSoft.uniforms.uPx.value.set(1 / volRT.width, 1 / volRT.height);
-    draw(pSoft, softRT);
+    if (W.gfx.air) {
+      draw(pAir, airRT);
+      draw(pVol, volRT);
+      pSoft.uniforms.uPx.value.set(1 / volRT.width, 1 / volRT.height);
+      draw(pSoft, softRT);
+    } else blank(softRT);
     c.tS.value = sceneRT.texture;
     c.tA.value = aoRT.texture;
     c.tV.value = softRT.texture;
@@ -1938,7 +1998,7 @@ globalThis.W3 = (() => {
     );
     c.uHaze.value.copy(mood.haze);
     c.uHazeA.value = v.hazeA;
-    c.uCon.value = 0.6 - 0.55 * v.snow;
+    c.uCon.value = W.gfx.con ? 0.6 - 0.55 * v.snow : 0;
     c.uFogL.value = 0.15 + v.wet * 0.5 + v.hazeA * 3;
     let n = 0;
     for (const l of lights)
@@ -2334,7 +2394,7 @@ globalThis.W3 = (() => {
   // it for some seconds: one step larger. A step up that had to be taken back makes the next try wait twice as long, so the size
   // never swings. A card with little to do slows itself down, and then its clock always looks full. So what counts most is
   // whether pictures came in time (easy: for how many seconds): then nothing gets smaller, and after a while a step up is tried. The temporal pass keeps its full-size picture through a change, which is why nobody sees one.
-  const SCALES = [0.667, 0.75, 0.85, 1],
+  const SCALES = [0.667, 0.75, 0.85, 1], // see fit
     BUDGET = 14.5;
   const pace = {
     at: 0,
@@ -2357,6 +2417,25 @@ globalThis.W3 = (() => {
   };
   W.pace = pace;
   W.SCALES = SCALES;
+  // The sharpness of the finished world and the sizes its scene may be drawn at, from the screen and the chosen quality.
+  // Plain screens get a quarter more pixels each way, to smooth what is finer than a pixel, and a scene of at least one pixel
+  // a point. Twice as many looked the same beside it and cost twice the time.
+  function fit() {
+    const dpr = window.devicePixelRatio || 1,
+      { out, small } = W.gfx;
+    W.outPr = W.fullPr = Math.max(0.8, Math.max(dpr, Math.min(2, dpr * 1.25)) * out);
+    SCALES.length = 0;
+    SCALES.push(...(W.handheld || small ? [0.5, 0.585] : []), 0.667, 0.75, 0.85, 1);
+    if (dpr < 1.6 && !small) SCALES.forEach((v, i) => (SCALES[i] = Math.max(v, 0.8 + i * 0.05)));
+  }
+  // 'best', 'balanced' or 'fast'; works at once, also in the middle of a run.
+  W.setQuality = (name) => {
+    Object.assign(W.gfx, W.QUALITY[name] || W.QUALITY.best);
+    if (!W.ready) return;
+    fit();
+    setScale(SCALES.length - 1); // the pace finds its size again from the top
+    W.fresh = true;
+  };
   function setScale(i) {
     pace.at = i;
     W.scale = SCALES[i];
@@ -2465,19 +2544,24 @@ globalThis.W3 = (() => {
       setScale(top - 1); // the scene keeps about the pixels it had
     }
   }
-  // ?perf shows the numbers in a corner, for the owner of the game.
+  // ?perf or the developer switch shows the numbers in a corner.
   function perfBox() {
     const P = pace,
       now = performance.now();
-    if (P.box === null) {
-      P.box = /[?&]perf\b/.test(location.search) && document.createElement('div');
-      if (P.box) {
+    if (!TDSettings.get('perfBox') && !/[?&]perf\b/.test(location.search)) {
+      if (P.box) P.box.remove();
+      P.box = null;
+      return;
+    }
+    if (!P.box) {
+      P.box = document.createElement('div');
+      {
         P.box.style.cssText =
           'position:fixed;left:8px;top:50%;z-index:99;padding:6px 9px;border-radius:6px;background:rgba(10,14,26,.78);color:#dfe8ff;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none';
         document.body.appendChild(P.box);
       }
     }
-    if (!P.box || now - P.shown < 250) return;
+    if (now - P.shown < 250) return;
     P.shown = now;
     P.box.textContent = `${(1000 / W.stats.ms).toFixed(0)} pictures/s, ${(1000 / P.gap).toFixed(0)} of the world (${W.slices} slices)\ngraphics ${P.ext ? P.gpu.toFixed(1) + ' ms' : 'no clock'}  script ${P.js.toFixed(1)} ms\nscene ${sceneRT.width}x${sceneRT.height} (${Math.round(W.scale * 100)}%)\nscreen ${histRT[0].width}x${histRT[0].height}\n${W.stats.calls} draws  ${(W.stats.tris / 1e6).toFixed(2)} M triangles`;
   }
@@ -2789,17 +2873,9 @@ globalThis.W3 = (() => {
     R.outputColorSpace = T.LinearSRGBColorSpace;
     preserveAlpha(R);
     R.info.autoReset = false; // reset once per frame, so stats count every pass
-    // Plain screens get a quarter more pixels each way, to smooth what is finer than a pixel, and a scene of at least one pixel
-    // a point. Twice as many looked the same beside it and cost twice the time.
-    const dpr = window.devicePixelRatio || 1;
-    W.outPr = W.fullPr = Math.max(dpr, Math.min(2, dpr * 1.25));
-    if (W.handheld) {
-      SCALES.unshift(0.5, 0.585);
-      pace.at += 2;
-    }
-    if (dpr < 1.6) SCALES.forEach((v, i) => (SCALES[i] = Math.max(v, 0.8 + i * 0.05)));
-    W.scale = SCALES[pace.at];
-    W.pr = W.outPr * W.scale;
+    fit();
+    setScale(W.handheld ? 2 : 0);
+    pace.hold = 3;
     W.scene = new T.Scene();
     W.scene.background = new T.Color(0x0b2a3c);
     W.camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3200);

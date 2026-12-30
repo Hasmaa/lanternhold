@@ -106,7 +106,8 @@ Object.assign(IsoGame.prototype, {
     this.input.keyboard.on('keydown-B', () => {
       bloomOn = !bloomOn;
       saveSettings();
-      this.showMsg(bloomOn ? 'Glow on' : 'Glow off', 900);
+      if (this.settingsOpen) this.settingsRefresh();
+      else this.showMsg(bloomOn ? 'Glow on' : 'Glow off', 900);
     });
     this.input.keyboard.on('keydown-D', () => {
       dofOn = !dofOn;

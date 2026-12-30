@@ -1297,7 +1297,7 @@
     S.register('hoverSfx', {
       def: false,
       label: 'Hover sounds',
-      group: 'audio',
+      group: 'dev',
       tip: 'A soft tick when the pointer passes over a button',
     });
     for (const k of Object.keys(VOL_KEYS)) {

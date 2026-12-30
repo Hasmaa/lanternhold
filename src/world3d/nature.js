@@ -5220,7 +5220,8 @@
         }
       fit(groups.rocks, zoomed);
       fit(groups.scenes, zoomed);
-      thinGrass();
+      groups.grass.visible = W.gfx.grass;
+      if (W.gfx.grass) thinGrass();
       for (const [far, close] of chunks) {
         far.visible = !zoomed;
         close.visible = zoomed;

@@ -2212,8 +2212,13 @@
       // stays where it was drawn in the world, and it is a little wider than the screen. Sooner only when the screen leaves it.
       // A picture that is dealt over several page frames draws it in the second, because the first is the longest.
       W.late = null;
+      if (!W.gfx.mirror) {
+        u.uRefl.value = this.black;
+        this.mirrorK = 0; // drawn afresh when it comes back
+        return;
+      }
       if (!W.shown) return;
-      if (!this.inMirror(W)) this.drawMirror(W);
+      if (!this.mirrorK || !this.inMirror(W)) this.drawMirror(W);
       else if (W.beat === 1) {
         if (W.slices > 1) W.late = this;
         else this.drawMirror(W);

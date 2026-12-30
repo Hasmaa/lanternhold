@@ -10,8 +10,9 @@
 
 // Health of each wave's foes: this x hpMul(wave) x their base health x the difficulty. Found with tools/balance.js,
 // because how hard a wave is depends on its mix: packs melt under splash, brutes and menders do not.
+// The very first wave is set by hand: somebody who starts it with a single Archer loses about two lives, with two none.
 globalThis.WAVE_TOUGHNESS = {
-  hearthrock: [1.3, 1.1, 0.7, 1.1, 1.6, 0.6, 1.4, 2.3, 0.95, 1.35, 1.75, 0.7],
+  hearthrock: [0.7, 1.1, 0.7, 1.1, 1.6, 0.6, 1.4, 2.3, 0.95, 1.35, 1.75, 0.7],
   saltmarsh: [1.4, 1.2, 1.2, 2, 1.55, 1.15, 2.95, 2.45, 2.35, 3.05, 1.95, 1.65],
   cinderpeak: [1.05, 1.2, 1.25, 1.25, 2.4, 1.65, 2.6, 4, 1.65, 3.05, 3.8, 2],
   thornwood: [0.8, 0.9, 0.8, 1.4, 1.45, 0.7, 1.95, 2.2, 1.8, 1.6, 2.25, 1.1],

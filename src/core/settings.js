@@ -76,6 +76,25 @@
     group: 'accessibility',
     tip: 'Halves motion and turns off slow motion',
   });
+  // How much the picture costs (W3.QUALITY in core.js).
+  TDSettings.register('quality', {
+    def: 'best',
+    label: 'Quality',
+    group: 'screen',
+    options: [
+      { value: 'best', label: 'Best' },
+      { value: 'balanced', label: 'Balanced' },
+      { value: 'fast', label: 'Fast' },
+    ],
+  });
+  // The Developer page and what stands on it.
+  TDSettings.register('devOptions', { def: false, label: 'Developer options', group: 'game' });
+  TDSettings.register('perfBox', {
+    def: false,
+    label: 'Graphics numbers',
+    group: 'dev',
+    tip: 'Milliseconds, picture sizes and draw calls in a corner',
+  });
   // The shell's own switches (settings_ui.js, coach.js, story_ui.js, boot.js).
   TDSettings.register('coachTips', { def: true, label: 'Tips from Lumen', group: 'game' });
   TDSettings.register('storyScenes', { def: true, label: 'Story scenes', group: 'game' });

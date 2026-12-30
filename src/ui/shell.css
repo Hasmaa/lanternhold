@@ -172,3 +172,4 @@ kbd { font: 600 1.15rem/1 Fredoka, sans-serif; display: inline-flex; align-items
 .low .hail { max-width: calc(100vw - 48rem); } .slim:not(.tall):not(.low) .hail { max-width: calc(100vw - 45.6rem); }
 .squat .card.isl, .slim.squat .card.isl { left: auto; right: 1.4rem; top: 6.8rem; bottom: 1.4rem; width: 41rem; height: auto; } .squat .hail { max-width: calc(100vw - 45.6rem); }
 .tall:not(.up) .endc { margin-top: 7rem; max-height: calc(100vh - 18rem); } .tall:not(.up) .endc .cols { overflow-y: auto; } .squat .endc .best .model { width: min(24rem, 100vh - 67rem); }
+.up .quality { flex-direction: column; align-items: stretch; gap: .8rem; } .up .quality button { flex: 1; justify-content: center !important; text-align: center !important; }
