@@ -2859,7 +2859,7 @@
       flAt: e.hitAt,
       flF: 0,
       flS: 0,
-      dig: e.under ? 1 : 0,
+      dig: e.under && !e.up ? 1 : 0,
       digUp: 0,
       mound: 0,
       trail: 0,
@@ -3658,10 +3658,10 @@
       if (e.affix === 'swift' || s.haste > 0.02) P.lean += 0.1 * Math.max(s.haste, e.affix === 'swift' ? 1 : 0);
     }
     if (spec.loads) {
-      const has = quiet ? (f === 'thief' ? 1 : 0) : e.back ? 1 : 0;
+      const has = quiet ? (f === 'thief' ? 1 : 0) : (f === 'hauler' ? e.carry : e.back) ? 1 : 0;
       if (!dead) s.champ = ease(s.champ, has, 1 - Math.exp(-dt * 7));
       P.roar = Math.max(P.roar, s.champ);
-      if (e.lifting) P.crouch = 0.42 * W.smooth(0, 0.7, 1 - (e.liftAt - now) / SURPRISE.hauler.lift);
+      if (e.lifting) P.crouch = 0.42 * W.smooth(0.25, 0.9, 1 - (e.liftAt - now) / SURPRISE.hauler.lift);
       if (e.sneak) P.lean += 0.16; // bent low, on tiptoe
       if (e.def === ENEMIES.thief && e.back && held) P.hop += h * 0.16 * Math.abs(Math.sin(now * 0.012)); // it hops with joy over the sack
     }
@@ -3671,17 +3671,18 @@
     // The burrower: head first into the ground, and out again in a shower of earth. digWind (rules) is the moment it goes under.
     let below = 0;
     if (spec.digs && !dead) {
+      const inside = !!e.under && !e.up; // a hauler that has come up still counts as under in the rules
       const w = e.digWind ? clamp01(1 - (e.digWind - now) / 520) : 0;
-      if (!!e.under !== !!s.was) {
-        s.was = !!e.under;
-        if (!e.under) {
+      if (inside !== !!s.was) {
+        s.was = inside;
+        if (!inside) {
           s.upAt = now;
           if (!quiet) burst(e, s, wx * W.U, y, wy * W.U);
         }
       }
       const up = s.upAt === undefined ? 1 : clamp01((now - s.upAt) / 420);
-      s.mound = ease(s.mound, e.under ? 1 : w > 0.15 ? 0.75 : 0, step * (e.under ? 1 : 0.7));
-      if (e.under) below = 1;
+      s.mound = ease(s.mound, inside ? 1 : w > 0.15 ? 0.75 : 0, step * (inside ? 1 : 0.7));
+      if (inside) below = 1;
       else if (w > 0) {
         P.hop = h * 0.42 * Math.sin(PI * Math.min(1, w * 1.5));
         P.fall = -2.0 * W.smooth(0.12, 0.62, w);
@@ -4188,7 +4189,7 @@
         0.55,
       );
     }
-    if (e.under && Math.abs(e.travel - s.trail) > 0.2) {
+    if (e.under && !e.up && Math.abs(e.travel - s.trail) > 0.2) {
       s.trail = e.travel;
       mark(EARTH, x, y + 0.55, z, 14 * s.sc, 1, 4200, Math.random() * 6);
     }
@@ -4502,7 +4503,7 @@
         FROST,
       });
       fewT = fewer(T);
-      const rough = { ...kit, T: fewT };
+      const rough = { ...kit, T: fewT, rough: true }; // a figure may leave out its smallest parts
       for (const make of globalThis.FOE_FIGURES || []) {
         const set = make(kit);
         Object.assign(SPEC, set.SPEC);

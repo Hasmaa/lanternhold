@@ -7,7 +7,7 @@ Object.assign(IsoGame.prototype, {
   surpriseText(s) {
     return s.type === 'thief'
       ? `It steals ${SURPRISE.thief.gold(s.w)} gold and runs. Kill it and you get that back.`
-      : 'It carries off a tower. Kill it and you get that back.';
+      : 'It digs to a tower and takes it. Kill it on its way back.';
   },
   // Draws the line into the card at (X, y), W wide, and returns its height. 0 when wave w brings no surprise.
   surpriseRow(box, w, X, y, W) {
@@ -69,7 +69,13 @@ Object.assign(IsoGame.prototype, {
     this.listen('td:stealGone', ({ gold }) =>
       say(gold > 0 ? `The Thief got away with ${gold} gold` : 'The Thief got away'),
     );
-    this.listen('td:haulStart', ({ t }) => say(`The Hauler is picking up your ${name(t)}`, 1300));
+    this.listen('td:haulAim', ({ t }) => say(`A Hauler is digging towards your ${name(t)}. Send Wren there`, 3000));
+    this.listen('td:haulStart', ({ t }) =>
+      say(`The Hauler is lifting your ${name(t)}! Wren or a spell beside it stops that`, 2400),
+    );
+    this.listen('td:haulMiss', ({ t }) =>
+      say(t ? `The Hauler runs off without your ${name(t)}` : 'The Hauler runs off with nothing'),
+    );
     this.listen('td:haul', ({ t }) => say(`The Hauler has your ${name(t)}! Kill it before it reaches the gate`));
     this.listen('td:haulBack', ({ t }) => say(`Your ${name(t)} is back in its place`));
     this.listen('td:haulGone', ({ t, gold }) =>

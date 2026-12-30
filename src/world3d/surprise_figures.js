@@ -4,7 +4,7 @@
 'use strict';
 
 (globalThis.FOE_FIGURES || (globalThis.FOE_FIGURES = [])).push((K) => {
-  const { M, ball, rbox, lathe, limb, tube, ringG, spike, joint, eyes, PI } = K;
+  const { M, ball, rbox, lathe, limb, tube, ringG, spike, joint, eyes, PI, rough } = K; // rough: the model for the whole map
   const BUILD = {
     // Thief: a thin goblin on tiptoe, striped jersey, black hood and mask, long nose; later a sack bigger than itself.
     thief(g) {
@@ -164,15 +164,16 @@
         limb(leg, 5.4, 4.6, 8.4, cloth);
         ball(leg, 4.7, skin, 0.4, -7.4, 0, { s: [1, 0.9, 1] });
         rbox(leg, 11.4, 4.6, 8.4, 2, skin, 2, -11, 0);
-        for (const z of [-2.6, 0, 2.6]) ball(leg, 1.3, ivory, 7.6, -11.4, z, { s: [0.8, 0.8, 1], ink: 0.4 });
+        for (const z of rough ? [] : [-2.6, 0, 2.6])
+          ball(leg, 1.3, ivory, 7.6, -11.4, z, { s: [0.8, 0.8, 1], ink: 0.4 });
       }
       const b = joint(g, 0, 14, 0, [0.05, 0.08, 0.03]);
       ball(b, 14, skin, -0.6, 11, 0, { s: [0.92, 1, 1.12] });
       ball(b, 11.6, belly, 3.2, 8.6, 0, { s: [0.86, 0.94, 1.02], ink: 0 });
-      ringG(b, 12, 1.7, hide, 0, 1.2, 0, { rot: [PI / 2, 0, 0], s: [0.94, 1.12, 1], ink: 0.8 });
-      rbox(b, 2.4, 4.6, 5, 0.8, M(0xffc52e, 0.3, 0.5), 11.6, 1.2, 0, { ink: 0.7 });
+      ringG(b, 12, 1.7, hide, 0, 1.2, 0, { rot: [PI / 2, 0, 0], s: [0.94, 1.12, 1], ink: rough ? 0 : 0.8 });
+      rbox(b, 2.4, 4.6, 5, 0.8, M(0xffc52e, 0.3, 0.5), 11.6, 1.2, 0, { ink: rough ? 0 : 0.7 });
       const flap = joint(g, 9.6, 14.6, 0, [0, 0, 0.2], 1, 0, 0, 0.05);
-      rbox(flap, 1.4, 8.4, 8, 0.6, cloth, 0.6, -4.4, 0, { ink: 0.8 });
+      rbox(flap, 1.4, 8.4, 8, 0.6, cloth, 0.6, -4.4, 0, { ink: rough ? 0 : 0.8 });
       // The yoke: two pads, a beam behind the neck, straps down the chest.
       for (const s of [-1, 1]) {
         rbox(b, 11.4, 4.6, 7.6, 2, pad, -0.8, 23.6, s * 8.6, { rot: [s * 0.22, 0, 0] });
@@ -186,11 +187,11 @@
           ],
           [1.5, 1.6, 1.6, 1.4],
           hide,
-          { s: [0.8, 1, 1], ink: 0.7 },
+          { s: [0.8, 1, 1], ink: rough ? 0 : 0.7 },
         );
       }
       rbox(b, 5, 4, 30, 1.4, wood, -6.4, 24, 0);
-      for (const s of [-1, 1]) ringG(b, 2.8, 0.8, hide, -6.4, 24, s * 11.6, { rot: [0, 0, 0], ink: 0.5 });
+      for (const s of rough ? [] : [-1, 1]) ringG(b, 2.8, 0.8, hide, -6.4, 24, s * 11.6, { rot: [0, 0, 0], ink: 0.5 });
       const h = joint(g, 9.4, 32, 0, [0.05, 0.06, 0.05], 0.7, 0, 0, 0, {
         look: 0.7,
         cheer: [0, 0, 0.25],
@@ -213,7 +214,7 @@
           skin,
           { s: [0.7, 1, 1] },
         );
-        ball(h, 1.9, dark, -2 + s, 7.2, s * 1.8, { ink: 0.4 }); // tufts of hair
+        if (!rough) ball(h, 1.9, dark, -2 + s, 7.2, s * 1.8, { ink: 0.4 }); // tufts of hair
       }
       spike(h, 2.6, 6.4, dark, -1, 9.2, 0, { rot: [0, 0, 0.5] });
       eyes(h, 7.2, 2.6, 3, 1.9, 0xfff3b0, 0x0c1a20, 0x1d5f7c, { glow: 1.2 });
@@ -225,9 +226,9 @@
         });
         ball(a, 5.8, skin, 0, 0, 0);
         limb(a, 4.8, 5.8, 17, skin, 0, 0, 0, { rot: [s * -0.12, 0, 0] });
-        ringG(a, 5.7, 1.2, hide, 0, -12.4, s * 1.5, { rot: [PI / 2, 0, 0], ink: 0.6 });
+        ringG(a, 5.7, 1.2, hide, 0, -12.4, s * 1.5, { rot: [PI / 2, 0, 0], ink: rough ? 0 : 0.6 });
         rbox(a, 9.4, 7.4, 9.6, 3, skin, 0.8, -19.6, s * 2.2);
-        for (const z of [-2.8, 0, 2.8]) rbox(a, 5, 3, 2.6, 1.1, skin, 5, -21.4, s * 2.2 + z, { ink: 0.5 });
+        for (const z of rough ? [] : [-2.8, 0, 2.8]) rbox(a, 5, 3, 2.6, 1.1, skin, 5, -21.4, s * 2.2 + z, { ink: 0.5 });
       }
     },
   };
@@ -263,6 +264,7 @@
       dust: 5,
       die: 1000,
       heavy: true,
+      digs: true,
       loads: true,
       girth: [0.36, 15, 0],
       scrap: [0x9a5f2c, 0xe8b24a, 0xd8502a],

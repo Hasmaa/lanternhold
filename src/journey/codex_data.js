@@ -481,8 +481,8 @@
       ),
       hauler: page(
         'Hauler',
-        'A troll that collects towers. Near the end of the road it lifts the nearest one onto its shoulders and carries it back to the gate. It never takes a Beacon.',
-        'Kill it before it gets there and the tower stands again. It takes the first one it can reach, so put a cheap tower where it starts looking, about two thirds of the way to the keep.',
+        'A troll that collects towers. It digs its way to one that much gold went into, lifts it onto its shoulders and carries it back to the gate. A blue ring marks the tower it is after. It never takes a Beacon, nor your only tower.',
+        'While it lifts, Wren beside it or a spell on it makes it run off without the tower. If it has the tower, kill it before the gate and the tower stands again.',
       ),
     },
 

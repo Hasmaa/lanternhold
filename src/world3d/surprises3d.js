@@ -81,6 +81,17 @@ W3.fxParts = W3.fxParts || [];
           K.twinkles(p.x, p.y, 8, 26, 1, 0xffd45a, 700, 2.6); // the way it took can be seen for a moment
         }
       }
+      // The tower a hauler is after: a ring that beats, and while it lifts, one that closes in as the time runs out.
+      for (const e of game.enemies) {
+        const t = e.hp > 0 && !e.back && e.aim;
+        if (!t) continue;
+        const p = proj(t.x, t.y),
+          left = e.lifting ? clamp01((e.liftAt - game.gameTime) / SURPRISE.hauler.lift) : 1,
+          beat = 0.5 + 0.5 * Math.sin(now / (e.lifting ? 90 : 240)),
+          ring = (r, a) => K.put(K.ground, K.RING, p.sx, p.sy, r, r, 0, 0.3, 0.2, 0x5fd0f0, 1.8, a, 0.5);
+        ring(31 + 3 * beat, 0.6 + 0.4 * beat);
+        if (e.lifting) ring(31 + 34 * left, 0.95);
+      }
       // Where a missing tower belongs.
       for (const t of game.towers || []) {
         if (!t.carried) continue;

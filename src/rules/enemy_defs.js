@@ -109,9 +109,9 @@ const ENEMIES = {
     resist: { phys: 0.85, light: 1.6 },
     veil: { r: 2.4 },
   },
-  // The two surprises (surprises.js). Nothing can reach the thief on its way in, so its health is for the way back.
-  thief: { hp: 60, speed: 1.7, reward: 25, lives: 0, color: 0x8a7a34, r: 9, legs: 2 },
-  hauler: { hp: 80, speed: 0.9, reward: 30, lives: 2, color: 0x2f7d98, r: 14, legs: 2 },
+  // The two surprises (surprises.js). Nothing can reach them on their way in, so their health is for the way back.
+  thief: { hp: 118, speed: 1.7, reward: 25, lives: 0, color: 0x8a7a34, r: 9, legs: 2 },
+  hauler: { hp: 98, speed: 0.9, reward: 30, lives: 2, color: 0x2f7d98, r: 14, legs: 2 },
 };
 
 // Elite affixes: one ordinary foe with a twist of its own (e.affix). reward multiplies its gold.
@@ -195,7 +195,7 @@ globalThis.ENEMY_TRAITS = {
   thief:
     'Nothing can hit it on its way in. At the keep it takes a sack of your gold and runs back. Stop it before the gate: Wren can hold it.',
   hauler:
-    'Two thirds of the way to the keep it picks up the nearest tower and carries it off. Kill it before it reaches the gate, and the tower stands again.',
+    'It digs to one of your best towers and carries it off. Nothing can hit it until then, but Wren beside it or a spell on it stops the lift. Kill it before the gate, and the tower stands again.',
   boss: 'Armoured, and slows are only half as strong on it. It costs 5 lives if it gets through.',
 };
 // The towers that answer each foe best, strongest answer first (the wave preview and the test player read it).
