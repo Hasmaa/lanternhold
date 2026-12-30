@@ -4,6 +4,11 @@
 // All content comes through SagaLink. Owner: shell.
 'use strict';
 
+// The barricade and the boulder.
+Shell.icons.rock = '<path d="M3 14 5 7l6-4 7 2 3.500 7-2.500 7-7 2.500L5.500 19z"/>';
+Shell.icons.wall =
+  '<path d="M4 20 5.800 8 8 4l1.400 4.500L9 20zM10.500 20V7L12 3l1.500 4v13zM15 20l-.4-11.500L16 4l2.200 4L20 20z"/><path d="M2 12.500h20v3H2z"/>';
+
 globalThis.CodexUI = (() => {
   const { h, icon } = Shell;
   const CHAPTERS = [
@@ -15,6 +20,7 @@ globalThis.CodexUI = (() => {
     ['abilities', 'Abilities', 'bolt'],
     ['affixes', 'Traits', 'medal'],
     ['ruins', 'Ruins', 'ruin'],
+    ['road', 'The road', 'wall'],
     ['islands', 'Islands', 'map'],
     ['seasons', 'Seasons', 'sun'],
     ['weather', 'Weather', 'clock'],
@@ -40,6 +46,7 @@ globalThis.CodexUI = (() => {
     abilities: 'bolt',
     affixes: 'medal',
     ruins: 'ruin',
+    road: 'wall',
     islands: 'map',
     seasons: 'sun',
     weather: 'clock',
@@ -159,7 +166,11 @@ globalThis.CodexUI = (() => {
         const m = MODEL[chap];
         cv = m && h('canvas.model', { cls: p.seen ? '' : 'shade' });
         right.append(
-          h('div.plate', { cls: m && live() ? '' : 'pic' }, m && live() ? cv : icon(PIC[chap] || 'star')),
+          h(
+            'div.plate',
+            { cls: m && live() ? '' : 'pic' },
+            m && live() ? cv : icon(p.id === 'rock' ? 'rock' : PIC[chap] || 'star'),
+          ),
           h(
             'div.about.scroll',
             null,

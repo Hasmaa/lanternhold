@@ -218,6 +218,7 @@ Object.assign(IsoGame.prototype, {
     }
     const lanes = this.path.lanes || [this.path],
       road = this.path.cells.has(key);
+    if (this.wallAt(c, r)) return this.wallInfo(c, r); // src/ui/road_ui.js
     if (road) return { act: 'none', ok: false, text: 'Foes walk here', more: 'Build beside the road' };
     if (!this.canPlace(c, r)) return { act: 'none', ok: false, text: 'Blocked', more: UIK.blockWord(BLOCKS[key]) };
     const ground = this.groundAt(c, r);
@@ -312,6 +313,7 @@ Object.assign(IsoGame.prototype, {
         this.weather.name,
         this.wave,
         this.waveActive,
+        this.roadKey(),
         this.boons ? this.boons.length : 0,
       ].join();
     if (key !== this.tileKey) {
@@ -440,6 +442,7 @@ Object.assign(IsoGame.prototype, {
       ug.lineStyle(6, UI.gold, 0.2).strokeEllipse(q.sx, q.sy, 48 + k, 24 + k / 2, 32);
       ug.lineStyle(2.25, UI.gold, 1).strokeEllipse(q.sx, q.sy, 48 + k, 24 + k / 2, 32);
     }
+    this.roadMarks?.(); // barricades and the boulder (src/ui/road_ui.js)
     const wren = this.heroMarks?.(ug); // where Wren stands and would go (src/ui/hero_ui.js)
     let info = null,
       road = wren || (sel ? { x: sel.x, y: sel.y, r: sel.eff.range, color: sel.def.color } : null),
@@ -449,6 +452,7 @@ Object.assign(IsoGame.prototype, {
     if (
       this.hover &&
       !this.over &&
+      !this.roadView?.rock && // the way of the boulder is shown
       !this.uiBusy() &&
       this.hover.c >= 0 &&
       this.hover.c < MAP_C &&
@@ -458,7 +462,8 @@ Object.assign(IsoGame.prototype, {
       const { c, r } = this.hover,
         tower = this.towerAt(c, r),
         aim = this.aimingAt();
-      if (aim) {
+      if (aim === 'wall') info = this.wallPreview(this.hover);
+      else if (aim) {
         // the area an armed ability will hit (the 3D world draws its own mark for the first two)
         const a = ABILITY_UI.find((q) => q.id === aim);
         if (a.r && (!W3.on || (aim !== 'meteor' && aim !== 'nova'))) {
@@ -489,6 +494,7 @@ Object.assign(IsoGame.prototype, {
           }
           this.drawTileMark(ug, c, r, info.ok ? UI.gold : BAD, '');
         } else if (info.act === 'ground') this.drawTileMark(ug, c, r, this.groundAt(c, r).def.color, '');
+        else if (info.act === 'wall' && !this.building) this.drawTileMark(ug, c, r, UI.gold, '');
         else if ((this.building || this.keyTile) && info.act !== 'ruin')
           this.drawTileMark(ug, c, r, info.ok ? UI.gold : BAD, info.ok ? '' : 'cross');
         else if (info.act !== 'ruin') info = null; // nothing in hand: the ground stays quiet

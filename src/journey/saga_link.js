@@ -597,6 +597,26 @@ globalThis.SagaLink = (() => {
             ],
           }),
         );
+      if (kind === 'road')
+        return ['wall', 'rock'].map((id) =>
+          page('road', id, {
+            facts:
+              id === 'wall'
+                ? [
+                    ['Cost', `${WALL.cost} gold`],
+                    ['Health', String(WALL.hp)],
+                    ['At a time', String(WALL.most)],
+                    ['Built', 'Between waves'],
+                    ['Wren mends', `${WALL.mend.hp} health a second`],
+                  ]
+                : [
+                    ['Damage', `${ROCK.dmg + ROCK.perWave} in the first wave, ${ROCK.perWave} more in each one after`],
+                    ['Rolls', `${ROCK.length} tiles`],
+                    ['Stuns for', `${ROCK.stun / 1000} s`],
+                    ['Use', 'Once in every wave'],
+                  ],
+          }),
+        );
       if (kind === 'islands')
         return L.islands().map((o) =>
           page('islands', o.id, {

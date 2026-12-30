@@ -900,6 +900,7 @@
       end: { hist: g.endHist, gone: g.endGone, leaks: g.endLeaks }, // what the end board tells (end_ui.js)
       saga: S.keep,
       hero: g.heroSave?.() || null,
+      road: g.roadSave?.() || null,
       towers: g.towers.map((t) => ({
         k: t.key,
         c: t.c,
@@ -995,6 +996,7 @@
     }
     delete g.showMsg;
     g.heroBack?.(s.hero);
+    g.roadBack?.(s.road);
     g.refreshBuffs?.();
     if (g.hasBoon?.('oldGuard')) g.crownChampion(); // the towers and their kills came after the gift
     g.selTower = null;
@@ -1599,6 +1601,7 @@
       store(g, called ? { early, foes: g.walkers() } : undefined);
     });
     g.listen('td:dare', change);
+    for (const n of ['td:wallBuild', 'td:wallMend', 'td:wallDrop']) g.listen(n, change); // road.js
     g.listen('td:boonOffer', () => {
       if (!S.restoring) {
         S.offerOpen = true;

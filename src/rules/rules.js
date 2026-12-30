@@ -164,6 +164,7 @@ Object.assign(IsoGame.prototype, {
     this.initGrounds();
     this.initDares();
     this.initSurprises();
+    this.initRoad();
     this.initAbilities();
     this.listen('td:kill', this.onKillRules);
     this.listen('td:waveClear', this.onClearRules);

@@ -124,11 +124,15 @@ Object.assign(IsoGame.prototype, {
   // The ability waiting for a click on the map, or ''.
   aimingAt() {
     for (const a of ABILITY_UI) if (this[a.id + 'Armed']) return a.id;
-    return '';
+    return this.wallArmed ? 'wall' : ''; // road_ui.js
   },
   cancelAim() {
     const id = this.aimingAt();
     if (!id) return false;
+    if (id === 'wall') {
+      this.wallPick(false);
+      return true;
+    }
     this[id + 'Armed'] = false;
     this.events.emit('td:ability', { kind: id, phase: 'cancel' });
     return true;
@@ -232,6 +236,7 @@ Object.assign(IsoGame.prototype, {
       this.buildWaveUI?.();
       this.buildBoonRow?.();
       this.buildHeroPanel?.();
+      this.buildRoadPanel?.();
       this.buildOverlay();
       this.buildHelp();
       this.buildSettings();
@@ -868,7 +873,7 @@ Object.assign(IsoGame.prototype, {
     const F = Math.max(54, fingerPx()),
       zone = this.add.zone(0, 0, Math.min(F, this.dock.pitch), F).setInteractive({ useHandCursor: true });
     box.add([back, pic, pie, ring, sec, cap.img, cap.text, zone]);
-    const cell = icon === 'fan' ? null : this.live3D(icon, 0, 0, [pic, ring, pie], box, 0, 1); // Wren's has no live model
+    const cell = icon === 'fan' || icon === 'wall' ? null : this.live3D(icon, 0, 0, [pic, ring, pie], box, 0, 1); // these have no live model
     const st = { step: -1, s: '', max: 1, last: 0, armed: null };
     const size = (k, ms) => {
       if (this.tweens) this.tweens.add({ targets: box, scale: k, duration: ms, ease: 'Cubic.easeOut' });
@@ -879,7 +884,7 @@ Object.assign(IsoGame.prototype, {
       this.showHint(
         `${a.name}  [${key}]\n${a.text}\n${a.facts ? a.facts() : this.abilityFacts(a.id)}`,
         x,
-        a.id === 'fan' ? y - 27 : this.dock.y - 2,
+        a.id === 'fan' || a.id === 'wall' ? y - 27 : this.dock.y - 2,
         60,
       );
     });
@@ -1004,7 +1009,7 @@ Object.assign(IsoGame.prototype, {
     else if (primary) {
       /* a control explains itself */
     } else if (aim) {
-      primary = handWords(ABILITY_UI.find((a) => a.id === aim).aim);
+      primary = handWords((ABILITY_UI.find((a) => a.id === aim) || WALL_UI).aim);
       secondary = byFinger() ? 'Tap its button again to cancel' : 'Right-click or Esc cancels';
     } else if (this.heroSel) {
       primary = handWords('Click where Wren should go');
@@ -1270,6 +1275,7 @@ Object.assign(IsoGame.prototype, {
     this.stepWaveUI?.(dt);
     this.stepBoonUI?.(dt);
     this.stepHeroUi?.();
+    this.stepRoadUi?.();
     this.stepGoals?.();
     this.stepPictures();
     // Painting one large picture takes several ms. So a new window is dealt out over frames, and what is sure to come (gift

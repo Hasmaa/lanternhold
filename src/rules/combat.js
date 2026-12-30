@@ -636,6 +636,7 @@ Object.assign(IsoGame.prototype, {
     this.stepEnemies(delta);
     this.stepFoes(delta); // foes.js: digging, veils, hexes, banners, affixes and bosses
     this.stepSurprises(delta); // surprises.js: the thief and the hauler
+    this.stepRoad(delta); // road.js: barricades and the boulder
     this.stepShots(delta);
     this.stepPools(delta);
     this.stepHealers();

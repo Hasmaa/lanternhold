@@ -134,6 +134,24 @@ globalThis.TDCoach = (() => {
       at: (g) => spot(Shell.at(g.hero.x, g.hero.y, 14), 54 * Shell.u),
     },
     {
+      id: 'wall',
+      text: `This is a barricade. Put it on the road where many towers shoot: foes on foot stop there until they break it. It costs ${WALL.cost} gold.`,
+      done: ['td:wallBuild'],
+      ack: true,
+      when: (g) => g.wave >= 3 && !g.building && !!g.roadQuiet?.() && g.towers.length > 2 && g.gold >= WALL.cost,
+      at: (g) => hud(g, 'road'),
+    },
+    {
+      id: 'rock',
+      text: 'Click this boulder and it rolls down the road and hits every foe on foot in its way. You get one in each wave.',
+      touch:
+        'Tap this boulder to see its way, and again to let it go. It hits every foe on foot there. You get one in each wave.',
+      done: ['td:rockRoll'],
+      ack: true,
+      when: (g) => g.wave >= 3 && g.waveActive && !!g.rockReady?.() && g.rockFoes().length > 1,
+      at: (g) => spot(Shell.at(g.rock.x, g.rock.y, 8), 54 * Shell.u),
+    },
+    {
       id: 'dare',
       text: 'Want more gold? Tick this, and a few extra foes with gold join the next wave. You get the gold when you kill them.',
       done: ['td:dare', 'td:waveStart'],

@@ -668,6 +668,19 @@
       ),
     },
 
+    road: {
+      wall: page(
+        'Barricade',
+        'Sharpened stakes on the road. Foes on foot stop there and strike it until it breaks, and your towers shoot at them all that time. Bosses smash it at once. Flyers pass over it, and a Burrower that is under the ground passes below. A Thief and a Hauler are stopped on their way back to the gate.',
+        'Put it where many towers shoot. Wren mends it while standing next to it, slowed foes strike it less often, and a Thorn tower in reach poisons those who strike.',
+      ),
+      rock: page(
+        'Boulder',
+        'It stands at a bend of the road. Let it go in a wave: it rolls along the road towards the keep, hits every foe on foot in its way and stuns them, then breaks. The next wave brings a new one.',
+        'It stops at a barricade and hits the foes who wait there twice. If it hits a burning foe, it sets everybody after that on fire.',
+      ),
+    },
+
     cast: {
       lumen: page(
         'Lumen',
@@ -723,6 +736,7 @@
     { id: 'affixes', name: 'Traits' },
     { id: 'bosses', name: 'Bosses' },
     { id: 'ruins', name: 'Ruins' },
+    { id: 'road', name: 'The road' },
     { id: 'islands', name: 'Islands' },
     { id: 'seasons', name: 'Seasons' },
     { id: 'weather', name: 'Weather' },
@@ -757,7 +771,7 @@
       name: liveName(kind, id) || p.name,
       text: p.text,
       tip: p.tip,
-      known: kind === 'cast' ? met(id) : !!(seen && seen[id]),
+      known: kind === 'road' ? true : kind === 'cast' ? met(id) : !!(seen && seen[id]),
     };
   };
 

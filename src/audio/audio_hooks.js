@@ -359,6 +359,15 @@
       this.listen('td:haulBack', ({ t, ms }) =>
         S.cue('build', posOpts(t.x, t.y, 0, { when: this.audSoon(ms / 1000) })),
       );
+      // Barricades and the boulder (road.js).
+      this.listen('td:wallBuild', ({ w }) => S.cue('build', posOpts(w.x, w.y, -3)));
+      this.listen('td:wallMend', ({ w }) => S.cue('repair', posOpts(w.x, w.y, -6)));
+      this.listen('td:wallDrop', ({ w }) => S.cue('sell', posOpts(w.x, w.y, -4)));
+      this.listen('td:wallHit', ({ w }) => S.cue('impact_arrow', posOpts(w.x, w.y, -6)));
+      this.listen('td:wallBreak', ({ w }) => S.cue('shield_break', posOpts(w.x, w.y, -2)));
+      this.listen('td:rockRoll', ({ rock }) => S.cue('vent_open', posOpts(rock.x, rock.y, -2)));
+      this.listen('td:rockHit', ({ x, y }) => S.cue('impact_armor', posOpts(x, y, -4)));
+      this.listen('td:rockEnd', ({ x, y }) => S.cue('vent_burst', posOpts(x, y, -5, { vel: 0.6 })));
       // Wren (hero.js): the archers' own sounds, a little further back.
       this.listen('td:heroShot', ({ h, melee, i }) => {
         if (!melee && i < 3) S.cue('archer_shot', posOpts(h.x, h.y, -6, { when: this.audSoon(i * 0.05) }));

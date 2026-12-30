@@ -90,6 +90,8 @@ globalThis.SettingsUI = (() => {
         ['Y', 'Wren: then click where to go'],
         ['Right-click', 'On open ground: Wren goes there'],
         ['U', 'Arrow Fan: Wren shoots at every foe in reach'],
+        ['J', 'Barricade: then click a road tile'],
+        ['O', 'Twice: roll the boulder'],
         ['A', 'Start waves automatically'],
         ['V', 'Game speed'],
         ['P', 'Pause'],

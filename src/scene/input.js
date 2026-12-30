@@ -139,7 +139,7 @@ Object.assign(IsoGame.prototype, {
       this.refreshPanel();
       return;
     }
-    if (!aiming && !this.building && this.heroPress?.(p, w, g)) return;
+    if (!aiming && !this.building && (this.rockPress?.(p, w) || this.heroPress?.(p, w, g))) return; // road_ui.js, hero_ui.js
     if (!inside) {
       pan(
         p.event
@@ -168,7 +168,7 @@ Object.assign(IsoGame.prototype, {
 
   // A click on open ground: what it does (act), and if there was nothing in hand and nothing to use, the diorama answers.
   tapGround(act, c, r, w) {
-    const idle = !this.building && !this.aimingAt() && !this.towerAt(c, r) && !this.ruinAt(c, r);
+    const idle = !this.building && !this.aimingAt() && !this.towerAt(c, r) && !this.ruinAt(c, r) && !this.wallAt(c, r);
     act();
     if (idle) this.poke?.(w);
   },
@@ -210,7 +210,7 @@ Object.assign(IsoGame.prototype, {
       tower = this.towerAt(c, r),
       aim = this.aimingAt();
     if (aim) {
-      const fn = this[aim + 'At'];
+      const fn = this[aim === 'wall' ? 'wallAim' : aim + 'At'];
       if (fn) fn.call(this, c, r);
       else this.cancelAim();
       this.refreshHud();
@@ -249,6 +249,9 @@ Object.assign(IsoGame.prototype, {
     } else if (this.ruinAt(c, r)) {
       this.selTower = null;
       this.useRuin(this.ruinAt(c, r));
+    } else if (!this.building && this.wallAt(c, r)) {
+      this.selTower = null;
+      this.useWall(this.wallAt(c, r));
     } else {
       if (this.building) {
         if (!this.canPlace(c, r)) {
