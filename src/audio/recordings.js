@@ -1,5 +1,5 @@
-// Recorded music. Where a recorded song exists for the moment (the title, the calm and the battles of winter, spring and summer), it plays in
-// place of the band that music.js plays live; everywhere else, or when a file is missing, the band plays as before.
+// Recorded music. Where a recorded song fits the moment (see choose), it plays in place of the band that music.js plays
+// live; everywhere else, or when a file is missing, the band plays as before.
 // music.js calls tick() from its timer. The band keeps its place in the score while it is silent, so it can come back at
 // any bar, and the short fanfares still sound over a recording, in the recording's key.
 //
@@ -15,25 +15,9 @@
   // up: the battles open softly, so they play a little louder than the calm.
   const SONGS = {
     title: { file: 'title.mp3', in: 0.6, out: 1.8 },
-    calm: { file: 'winter-calm.mp3', loop: [14.66, 119.796], in: 3, out: 1.6, mode: 'major', next: 'battle' },
-    battle: {
-      file: 'winter-battle.mp3',
-      loop: [40.22, 126.205],
-      in: 1.2,
-      out: 3,
-      mode: 'minor',
-      up: 1.25,
-      next: 'calm',
-    },
-    spring: {
-      file: 'spring-calm.mp3',
-      loop: [13.38, 115.606],
-      in: 3,
-      out: 1.6,
-      tonic: 67,
-      mode: 'major',
-      next: 'springBattle',
-    },
+    calm: { file: 'winter-calm.mp3', loop: [14.66, 119.796], in: 3, out: 1.6, mode: 'major' },
+    battle: { file: 'winter-battle.mp3', loop: [40.22, 126.205], in: 1.2, out: 3, mode: 'minor', up: 1.25 },
+    spring: { file: 'spring-calm.mp3', loop: [13.38, 115.606], in: 3, out: 1.6, tonic: 67, mode: 'major' },
     springBattle: {
       file: 'spring-battle.mp3',
       loop: [46.28, 128.686],
@@ -42,34 +26,41 @@
       tonic: 67,
       mode: 'minor',
       up: 1.25,
-      next: 'spring',
     },
-    summer: { file: 'summer-calm.mp3', loop: [8.22, 85.018], in: 3, out: 1.6, mode: 'major', next: 'summerBattle' },
-    summerBattle: {
-      file: 'summer-battle.mp3',
-      loop: [24.58, 124.37],
-      in: 1.2,
-      out: 3,
-      mode: 'minor',
-      up: 1.25,
-      next: 'summer',
-    },
+    summer: { file: 'summer-calm.mp3', loop: [8.22, 85.018], in: 3, out: 1.6, mode: 'major' },
+    summerBattle: { file: 'summer-battle.mp3', loop: [24.58, 124.37], in: 1.2, out: 3, mode: 'minor', up: 1.25 },
   };
-  // The calm and the battle of each season that has them: winter 0, spring 1, summer 2.
-  const SEASONS = { 0: ['calm', 'battle'], 1: ['spring', 'springBattle'], 2: ['summer', 'summerBattle'] };
-  // Pure: which recording fits this song of the band and this phase of the game, or null for the band itself.
+  // The calm and the battle of winter, spring, summer and autumn. Autumn borrows winter's until it has its own.
+  const SEASONS = [
+    ['calm', 'battle'],
+    ['spring', 'springBattle'],
+    ['summer', 'summerBattle'],
+    ['calm', 'battle'],
+  ];
+  // Pure: which recording fits this song of the band and this phase of the game, or null for the band itself. Borrowed
+  // for now: bosses fight to the brass of summer (in summer, to winter's song), and a run ends on a calm song. The
+  // Hollow King and the finale keep the band, which plays his motif.
   function choose(key, phase) {
-    if (!key || key.boss) return null;
+    if (!key) return null;
     if (key.scene) return key.id === 'title' ? 'title' : null;
-    const pair = SEASONS[key.season];
-    return (pair && pair[['build', 'wave'].indexOf(phase)]) || null;
+    if (phase === 'victory') return 'summer';
+    if (phase === 'defeat') return 'calm';
+    // The band changes songs at its next bar line, so a boss's key can outlast the boss by a few seconds.
+    if (key.boss && phase === 'boss') return key.boss === 'king' ? null : key.season === 2 ? 'battle' : 'summerBattle';
+    return SEASONS[key.season][['build', 'wave'].indexOf(phase)] || null;
+  }
+  // Pure: the song to have ready next: the battle during the calm and during a boss, the calm during a battle.
+  function after(key, phase) {
+    if (!key || key.scene) return null;
+    return { build: SEASONS[key.season][1], boss: SEASONS[key.season][1], wave: SEASONS[key.season][0] }[phase] || null;
   }
 
   const Recordings = {
     SONGS,
     choose,
     now: null, // the song that sounds
-    songs: {}, // name -> { state: 'loading' | 'ready' | 'missing', buf, at: where it stopped }
+    songs: {}, // name -> { state: 'loading' | 'ready' | 'missing', buf }
+    places: {}, // name -> where it stopped, in seconds
     voices: [],
     keys: {},
     // The key the recording is in, for the fanfares and for effects that follow the music. Null while the band plays.
@@ -79,7 +70,7 @@
     load(name) {
       const c = this.eng.c;
       if (this.songs[name]) return;
-      const s = (this.songs[name] = { state: 'loading', buf: null, at: 0 });
+      const s = (this.songs[name] = { state: 'loading', buf: null });
       if (typeof fetch !== 'function' || !c.decodeAudioData) {
         s.state = 'missing';
         return;
@@ -109,7 +100,7 @@
         c = this.eng.c,
         src = c.createBufferSource(),
         g = c.createGain(),
-        from = s.at;
+        from = this.places[name] || 0;
       src.buffer = s.buf;
       src.loop = true;
       if (S.loop) [src.loopStart, src.loopEnd] = S.loop;
@@ -123,11 +114,10 @@
     // Fades a voice out and remembers where it was, so the song goes on from there next time.
     stop(v, now) {
       const S = SONGS[v.name],
-        s = this.songs[v.name],
         [a, b] = S.loop || [0, v.src.buffer.duration];
       let at = v.from + now - v.t0;
       if (at > b) at = a + ((at - a) % (b - a));
-      s.at = v.name === 'title' ? 0 : at;
+      this.places[v.name] = v.name === 'title' ? 0 : at;
       const held = v.g.gain.value;
       v.g.gain.cancelScheduledValues(now);
       v.g.gain.setValueAtTime(held, now);
@@ -142,9 +132,10 @@
         now = c.currentTime;
       if (this.off || !e.tapeBus) return;
       const key = M.cur && M.cur.song.key,
-        want = M.phase === 'off' ? null : choose(key, M.phase);
+        want = M.phase === 'off' ? null : choose(key, M.phase),
+        next = want && after(key, M.phase);
       if (want && !this.songs[want]) this.load(want);
-      if (want && SONGS[want].next && this.songs[want].state !== 'loading') this.load(SONGS[want].next);
+      if (next && this.songs[want].state !== 'loading') this.load(next);
       for (let i = this.voices.length - 1; i >= 0; i--)
         if (now > this.voices[i].end) {
           this.voices[i].g.disconnect();
@@ -170,9 +161,7 @@
         // the band leaves as the recording comes in, and the other way round
         if (!was !== !got) e.band(got ? 0 : 1, now, got ? 0.5 : 0.8);
       }
-      // through a boss or a victory the songs of the season wait where they stopped
-      const pair = key && !key.scene && M.phase !== 'off' && SEASONS[key.season];
-      this.drop(pair || [want, this.now]);
+      this.drop([want, next, this.now]);
     },
   };
   G.Recordings = Recordings;
