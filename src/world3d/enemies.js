@@ -2866,13 +2866,13 @@
       bank: 0,
       haste: 0,
       swift: 0,
-      champ: e.elite && !big ? 1 : 0,
+      champ: e.elite && !big ? 1 : 0, // on a thief or a hauler: how much of its load is there (spec.loads)
       blast: 0,
       next: 0,
       px: e.x,
       py: e.y,
     });
-    if (s.champ) s.sc *= 1.22;
+    if (s.champ && !spec.loads) s.sc *= 1.22;
     if (e.affix === 'stout') s.sc *= 1.06;
     if (e.boss && e.boss.lesser) s.sc *= 0.8;
     if (quiet) return s;
@@ -3345,7 +3345,7 @@
       shatter(x, y + h * 0.4, z, 9, [0x3a1a10, 0xff7a2a], r * 0.16, 0, 0, 84, 0.8, 1300);
       W.flash(x, y + 12, z, 0xff7a28, 0.3, 480);
     }
-    if (s.champ) {
+    if (s.champ && !spec.loads) {
       shatter(x, y + h, z, 7, [0xffd24a, 0xf0a020], 2.1, dx, dz, 66, 0.35, 2200);
       for (let q = 0; q < 16; q++) {
         const an = q * 0.39;
@@ -3399,7 +3399,7 @@
       rem = quiet || menu ? 9 : path.total - e.travel,
       held = !stun && now < e.holdUntil;
     if (!dead && leave < 0) {
-      let t = heading(path, e.travel + s.along);
+      let t = heading(path, e.travel + s.along) + (e.back ? PI : 0); // surprises.js: some walk back to the gate
       if (fly && !quiet) {
         const mx = e.x - s.px,
           my = e.y - s.py;
@@ -3407,6 +3407,7 @@
         if (s.goal !== undefined) t = s.goal;
         t += Math.cos(now * 0.0011 + s.seed * 20) * 0.28;
       }
+      if (e.lifting && !quiet) t = Math.atan2(-(e.lifting.y - e.y), e.lifting.x - e.x); // a hauler faces the tower it lifts
       if (e.hexing && !quiet) t = Math.atan2(-(e.hexing.y - e.y - s.y), e.hexing.x - e.x - s.x); // looks at the tower it means to hex
       s.px = e.x;
       s.py = e.y;
@@ -3499,7 +3500,7 @@
       li = Math.floor(lt),
       want = stun || dead ? 0 : (W.hash2(li, s.seed * 53) - 0.5) * (W.hash2(li, 7) > 0.45 ? 1.5 : 0.2);
     s.look = ease(s.look, want * (1 - s.cheer), 1 - Math.exp(-dt * 5));
-    const raw = (e.travel * W.U * spec.turn) / (size * s.sc) + (e.phase || 0),
+    const raw = ((e.back ? 2 * e.walkedTo - e.travel : e.travel) * W.U * spec.turn) / (size * s.sc) + (e.phase || 0),
       phase = raw % (PI * 2),
       h = spec.h * sc;
     for (const q in P) P[q] = 0;
@@ -3656,6 +3657,14 @@
       );
       if (e.affix === 'swift' || s.haste > 0.02) P.lean += 0.1 * Math.max(s.haste, e.affix === 'swift' ? 1 : 0);
     }
+    if (spec.loads) {
+      const has = quiet ? (f === 'thief' ? 1 : 0) : e.back ? 1 : 0;
+      if (!dead) s.champ = ease(s.champ, has, 1 - Math.exp(-dt * 7));
+      P.roar = Math.max(P.roar, s.champ);
+      if (e.lifting) P.crouch = 0.42 * W.smooth(0, 0.7, 1 - (e.liftAt - now) / SURPRISE.hauler.lift);
+      if (e.sneak) P.lean += 0.16; // bent low, on tiptoe
+      if (e.def === ENEMIES.thief && e.back && held) P.hop += h * 0.16 * Math.abs(Math.sin(now * 0.012)); // it hops with joy over the sack
+    }
     if (e.affix === 'stout') {
       xz *= 1.2;
     }
@@ -3713,7 +3722,7 @@
       P.y += Math.sin(now * 0.0024 + s.seed * 12) * 3;
       P.fall -= 0.06;
     }
-    e.w3h = below ? 13 : h + s.alt;
+    e.w3h = below ? 13 : h + s.alt + (e.carry ? W3.LOAD * s.champ : 0); // with the tower on its shoulders
     e.w3lift = s.alt;
     if (P.flash) flash = P.flash;
     const wob = stun && !solid ? Math.sin(now * 0.011) * 0.07 : 0,

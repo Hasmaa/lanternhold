@@ -1536,7 +1536,8 @@
         K.winds++;
         S.windEnd = g.gameTime + 3000;
         for (const e of g.enemies)
-          if (e.hp > 0 && !e.leaked && e.travel > 0) e.travel = Math.max(0, e.travel - (e.type === 'boss' ? 3 : 6));
+          if (e.hp > 0 && !e.leaked && !e.back && e.travel > 0)
+            e.travel = Math.max(0, e.travel - (e.type === 'boss' ? 3 : 6));
         g.lensPulse?.(0.14, 600);
         g.showBanner?.('SECOND CHANCE', '#ffd34d');
         say('secondWind', {}, 2);

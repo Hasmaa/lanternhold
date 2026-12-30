@@ -104,6 +104,7 @@ class IsoGame extends Phaser.Scene {
     this.initRules?.(); // [ws/combat-depth] combat.js, rules.js, waves.js
     this.initHero?.(); // src/rules/hero.js: Wren, the captain the player moves
     this.initHeroUi?.(); // src/ui/hero_ui.js
+    this.initSurpriseUi?.(); // src/ui/surprise_ui.js
     globalThis.Saga?.attach?.(this); // [saga] saga.js: perks, records, the story
     this.initFx?.(); // [ws/fx-juice] fx.js, abilities.js, time_director.js
     this.initAudioHooks?.(); // [ws/audio-sfx-mix] audio_hooks.js

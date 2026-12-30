@@ -28,7 +28,9 @@ Object.assign(IsoGame.prototype, {
       if (single && (e.pendingDmg || 0) >= e.hp) continue;
       const v =
         mode === 'first'
-          ? e.travel - this.laneOf(e).total // nearest the keep, on any road
+          ? e.back
+            ? 1 // a thief or a hauler on its way out goes before all others
+            : e.travel - this.laneOf(e).total // nearest the keep, on any road
           : mode === 'strong'
             ? e.hp
             : mode === 'weak'
@@ -179,7 +181,7 @@ Object.assign(IsoGame.prototype, {
       ty = target.y;
     if (flight > 0) {
       SCRATCH_POS.seg = target.seg | 0;
-      this.posInto(target.travel + (this.speedOf(target) * flight) / 1000, SCRATCH_POS, target.lane | 0);
+      this.posInto(target.travel + (this.paceOf(target) * flight) / 1000, SCRATCH_POS, target.lane | 0);
       tx = SCRATCH_POS.x;
       ty = SCRATCH_POS.y;
     }
@@ -337,7 +339,7 @@ Object.assign(IsoGame.prototype, {
       ty = y + (y - from.y0) / L;
     if (next) {
       SCRATCH_POS.seg = next.seg | 0;
-      this.posInto(next.travel + this.speedOf(next) * 0.26, SCRATCH_POS, next.lane | 0);
+      this.posInto(next.travel + this.paceOf(next) * 0.26, SCRATCH_POS, next.lane | 0);
       tx = SCRATCH_POS.x;
       ty = SCRATCH_POS.y;
     }

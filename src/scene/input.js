@@ -43,10 +43,11 @@ Object.assign(IsoGame.prototype, {
       r = Math.floor(g.y),
       at = this.towerAt(c, r),
       behind = (t) => !past || t.x + t.y < past.x + past.y,
-      here = at && behind(at) ? at : null;
+      here = at && !at.carried && behind(at) ? at : null;
     if (past ? false : this.building ? here || this.canPlace(c, r) : !here && this.ruinAt(c, r)) return here;
     let best = here;
     for (const t of this.towers) {
+      if (t.carried) continue;
       const p = proj(t.x, t.y),
         tall = W3.on && W3.towerHeight ? W3.towerHeight(t.key, t.nodes) * 0.866 * TDSettings.get('towerSize') : 44,
         up = p.sy - w.y;

@@ -163,6 +163,7 @@ Object.assign(IsoGame.prototype, {
     this.initRuins(); // after the boons: they reset the costs
     this.initGrounds();
     this.initDares();
+    this.initSurprises();
     this.initAbilities();
     this.listen('td:kill', this.onKillRules);
     this.listen('td:waveClear', this.onClearRules);
@@ -667,7 +668,7 @@ Object.assign(IsoGame.prototype, {
   tickBurns(e, delta) {
     if (e.pushLeft > 0) {
       const k = Math.min(e.pushLeft, delta * 0.006);
-      e.travel = Math.max(0.1, e.travel - k);
+      e.travel = e.back ? Math.min(e.walkedTo, e.travel + k) : Math.max(0.1, e.travel - k); // away from where it wants to go
       e.pushLeft -= k;
     }
     if (e.poison) this.tickPoison(e, delta);
@@ -884,6 +885,8 @@ Object.assign(IsoGame.prototype, {
     out.desc = this.fusionText(a, b);
     if (a.key === b.key) out.reason = 'Fusion needs two different towers';
     else if (a.key === 'beacon' || b.key === 'beacon') out.reason = 'A Beacon cannot fuse';
+    else if (a.carried || b.carried)
+      out.reason = 'A Hauler has that tower'; // surprises.js
     else if (a.fused || b.fused) out.reason = 'A tower can fuse only once';
     else if (Math.abs(a.c - b.c) + Math.abs(a.r - b.r) !== 1) out.reason = 'Towers must share an edge to fuse';
     else if (!a.nodes.includes('R') || !b.nodes.includes('R')) out.reason = 'Both towers need their first upgrade';

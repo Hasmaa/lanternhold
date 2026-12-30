@@ -278,7 +278,7 @@ Object.assign(IsoGame.prototype, {
 
   addRain(t, e) {
     SCRATCH_POS.seg = e.seg | 0;
-    this.posInto(e.travel + this.speedOf(e) * 0.4, SCRATCH_POS, e.lane | 0);
+    this.posInto(e.travel + this.paceOf(e) * 0.4, SCRATCH_POS, e.lane | 0);
     const r = t.eff.rain;
     this.addField('rain', t, e.def.fly ? e.x : SCRATCH_POS.x, e.def.fly ? e.y : SCRATCH_POS.y, r.r, r.ms).dps =
       t.eff.damage * r.mul;

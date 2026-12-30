@@ -4945,7 +4945,7 @@
       if (st.model.gone) st.model = safeModel(t.key, t.nodes);
       if (st.old && st.old.gone) st.old = null; // released while this tower was away
       const m = st.model,
-        mute = t.flooded || t.silencedUntil > game.gameTime ? 1 : 0;
+        mute = !t.carried && !(t.homeUntil > game.gameTime) && (t.flooded || t.silencedUntil > game.gameTime) ? 1 : 0;
       st.off += (mute - st.off) * (1 - Math.exp(-dt * (mute ? 6 : 4)));
       if (st.off < 0.01) st.off = 0;
       else if (st.off > 0.99) st.off = 1;
@@ -4999,12 +4999,13 @@
       S.cheer = F.cheer;
       S.duck = F.duck;
       X.p.y += F.up;
-      foot.compose(X.p, X.q.identity(), X.s.set(wide, size * (1 - q * 1.3 * stiff - F.sq), wide));
+      const H = game === W.game && W.carried ? W.carried(t, game, X.p, X.q.identity()) : 1; // on a hauler's shoulders (surprises3d.js)
+      foot.compose(X.p, X.q, X.s.set(wide * H, size * H * (1 - q * 1.3 * stiff - F.sq), wide * H));
       base.copy(foot);
       // Ground first, then the body, which is assembled piece by piece when built or upgraded.
       const own = { frost: 1, fire: 2, lightning: 3, thorn: 6, beacon: 7 }[m.type],
         gr = 25 + 1.6 * m.L,
-        on = ss(0.4, 1, b);
+        on = H < 1 ? 0 : ss(0.4, 1, b);
       if (own)
         put(
           P.ground,

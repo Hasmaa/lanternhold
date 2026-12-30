@@ -110,7 +110,22 @@ Object.assign(IsoGame.prototype, {
     }
     this.heroSel = on;
     this.heroGoal = null;
+    if (on) this.heroLook();
     this.refreshPanel();
+  },
+  // Picked by key or portrait while out of sight: the view glides to them. It keeps its zoom, and stays there.
+  heroLook() {
+    const cam = this.cameras.main;
+    if (!cam.worldView || !this.camLimits) return;
+    const p = proj(this.hero.x, this.hero.y),
+      pad = this.viewPad(),
+      z = cam.zoom / PX,
+      x = LW / 2 + (p.sx - cam.scrollX - cam.width / 2) * z,
+      y = LH / 2 + (p.sy - cam.scrollY - cam.height / 2) * z,
+      low = LH - pad.b;
+    if (x > 24 && x < LW - 24 && y > pad.t + 40 * z && y < low - 16) return;
+    this.camBack = null;
+    this.camGlideTo(this.keepView(p.sx, p.sy - ((pad.t + low) / 2 - LH / 2) / z, z), 420);
   },
   heroOrder(x, y) {
     if (!this.heroUp()) return false;

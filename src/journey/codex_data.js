@@ -474,6 +474,16 @@
         'A shadow in the shape of a person. Your towers cannot see it until something lights it up.',
         'Frost, fire and Beacons show it. Keep one of them close to the road.',
       ),
+      thief: page(
+        'Thief',
+        'It creeps past everybody to the keep, fills a sack with your gold and runs back to the gate. It comes in one wave of some runs, and the forecast card says so.',
+        'Send Wren onto the road: Wren can hold it for six seconds. If it falls before the gate, all the gold is yours again.',
+      ),
+      hauler: page(
+        'Hauler',
+        'A troll that collects towers. Near the end of the road it lifts the nearest one onto its shoulders and carries it back to the gate. It never takes a Beacon.',
+        'Kill it before it gets there and the tower stands again. It takes the first one it can reach, so put a cheap tower where it starts looking, about two thirds of the way to the keep.',
+      ),
     },
 
     affixes: {

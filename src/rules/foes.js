@@ -242,7 +242,7 @@ Object.assign(IsoGame.prototype, {
   // Shuts tower t up for ms (td:silence { t, ms, e, kind }). A beacon never falls silent, and one nearby halves it.
   // kind: 'hex' 'burst' 'flood' 'scorch' 'root' 'dark'. Returns the real length, 0 when it did not take.
   silenceTower(t, ms, e = null, kind = 'hex') {
-    if (t.key === 'beacon' || t.eff.steadfast) return 0;
+    if (t.key === 'beacon' || t.eff.steadfast || t.carried) return 0;
     ms *= this.foeMods.silence;
     for (let i = 0; i < this.towers.length; i++) {
       const b = this.towers[i];

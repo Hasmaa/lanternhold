@@ -126,7 +126,7 @@ Object.assign(IsoGame.prototype, {
     }
     const def = this.waveDef(this.wave);
     this.waveHpScale = hpMul(this.wave) * (def ? def.toughness : 1) * this.foeMods.hp * this.roadHp;
-    this.queue = this.withDare(this.wave, waveSpec(this.wave));
+    this.queue = this.withSurprise(this.wave, this.withDare(this.wave, waveSpec(this.wave)));
     this.weather = weatherForWave(this.wave);
     for (const t of this.towers) {
       this.refreshEff(t);
@@ -178,6 +178,8 @@ Object.assign(IsoGame.prototype, {
         affix: e.affix,
         elite: e.elite,
         purse: e.purse || 0,
+        back: !!e.back,
+        loot: e.loot || 0,
       }));
   },
   bringBack() {
@@ -193,6 +195,7 @@ Object.assign(IsoGame.prototype, {
         e.purse = o.purse;
         this.purses++;
       }
+      this.surpriseReturns(e, o);
     }
   },
 
@@ -296,6 +299,7 @@ Object.assign(IsoGame.prototype, {
   },
 
   sellTower(t, full = false) {
+    if (t.carried) return; // on a hauler's shoulders
     const refund = full ? t.spent : this.sellValue(t);
     this.gold += refund;
     Sfx.play('sell');
@@ -325,7 +329,7 @@ Object.assign(IsoGame.prototype, {
 
   purchaseId(id) {
     const t = this.selTower;
-    if (!t || !availableNodes(t).includes(id)) return;
+    if (!t || t.carried || !availableNodes(t).includes(id)) return;
     const cost = this.upgradeCost(t, id);
     if (this.gold < cost) {
       this.showMsg(`${TREES[t.key][id].name} needs ${cost}g`, 900, 'error');
@@ -472,6 +476,10 @@ Object.assign(IsoGame.prototype, {
     return out;
   },
 
+  // The same with its direction: below 0 for one that walks back to the gate (surprises.js).
+  paceOf(e) {
+    return e.back ? -this.speedOf(e) : this.speedOf(e);
+  },
   // How fast an enemy moves right now, in tiles per second: stuns, slows, banners, haste, boss rage, the weather and the
   // run's modifiers. It stands still while it digs, throws or winds up a spell (holdUntil).
   speedOf(e) {
@@ -621,6 +629,7 @@ Object.assign(IsoGame.prototype, {
     this.stepSpawns(delta);
     this.stepEnemies(delta);
     this.stepFoes(delta); // foes.js: digging, veils, hexes, banners, affixes and bosses
+    this.stepSurprises(delta); // surprises.js: the thief and the hauler
     this.stepShots(delta);
     this.stepPools(delta);
     this.stepHealers();
@@ -671,7 +680,12 @@ Object.assign(IsoGame.prototype, {
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.hp <= 0 || e.leaked) continue;
-      e.travel += (this.speedOf(e) * delta) / 1000;
+      e.travel += (this.paceOf(e) * delta) / 1000;
+      if (e.back && e.travel <= 0.05) {
+        e.leaked = gone = true; // back at the gate: it is gone, and costs no lives
+        this.surpriseGone(e);
+        continue;
+      }
       if (e.travel >= this.laneOf(e).total) {
         e.leaked = gone = true;
         const cost = e.lives || 1;

@@ -1050,7 +1050,7 @@ W3.fxParts.push(
       const gt = game.gameTime || 0,
         now = K.now();
       for (const t of game.towers || NO) {
-        if (!(t.silencedUntil > gt)) continue;
+        if (!(t.silencedUntil > gt) || t.carried || t.homeUntil >= t.silencedUntil) continue;
         const by = quietBy.get(t),
           [hex, fog] = QUIET[by] || QUIET.hex,
           a = Math.min(1, (t.silencedUntil - gt) / 300),

@@ -18,6 +18,8 @@ const ENEMY_SPRITE_H = {
   herald: 52,
   sapper: 42,
   wraith: 46,
+  thief: 40,
+  hauler: 58,
 }; // display heights of the canvas; 3D figures (enemy_render.js) have their own padding // scaled up ~6% to offset the transparent padding added to the PixelLab art
 // ---------- enemies ----------
 // speed is in grid tiles per second. lives: what a leak costs. armor: the share of physical damage turned aside.
@@ -107,6 +109,9 @@ const ENEMIES = {
     resist: { phys: 0.85, light: 1.6 },
     veil: { r: 2.4 },
   },
+  // The two surprises (surprises.js). Nothing can reach the thief on its way in, so its health is for the way back.
+  thief: { hp: 60, speed: 1.7, reward: 25, lives: 0, color: 0x8a7a34, r: 9, legs: 2 },
+  hauler: { hp: 80, speed: 0.9, reward: 30, lives: 2, color: 0x2f7d98, r: 14, legs: 2 },
 };
 
 // Elite affixes: one ordinary foe with a twist of its own (e.affix). reward multiplies its gold.
@@ -168,6 +173,8 @@ globalThis.ENEMY_NAMES = {
   herald: 'Standard-bearer',
   sapper: 'Sapper',
   wraith: 'Hollow Shade',
+  thief: 'Thief',
+  hauler: 'Hauler',
 };
 // What each enemy is about, for previews and first-sighting cards.
 globalThis.ENEMY_TRAITS = {
@@ -185,6 +192,10 @@ globalThis.ENEMY_TRAITS = {
   sapper: 'Silences the nearest tower: it cannot fire for 4 s. Kill the Sapper from far away, or stun it as it throws.',
   wraith:
     'Towers cannot aim at it until a Frost, Fire or Beacon tower is close. While chilled or burning, it stays visible.',
+  thief:
+    'Nothing can hit it on its way in. At the keep it takes a sack of your gold and runs back. Stop it before the gate: Wren can hold it.',
+  hauler:
+    'Two thirds of the way to the keep it picks up the nearest tower and carries it off. Kill it before it reaches the gate, and the tower stands again.',
   boss: 'Armoured, and slows are only half as strong on it. It costs 5 lives if it gets through.',
 };
 // The towers that answer each foe best, strongest answer first (the wave preview and the test player read it).
@@ -202,6 +213,8 @@ globalThis.ENEMY_ANSWERS = {
   herald: ['archer', 'cannon'],
   sapper: ['archer', 'beacon'],
   wraith: ['beacon', 'frost', 'fire'],
+  thief: ['frost', 'archer'],
+  hauler: ['fire', 'thorn', 'archer'],
   boss: ['thorn', 'fire', 'archer'],
 };
 // What a foe tests, in one word, for badges.
@@ -217,6 +230,8 @@ globalThis.ENEMY_THREAT = {
   herald: 'banner',
   sapper: 'silences',
   wraith: 'hidden',
+  thief: 'steals',
+  hauler: 'takes a tower',
   boss: 'boss',
 };
 // Per-enemy look (drawing only): derived from the enemy's own spawn phase, so one enemy keeps its look as it walks.

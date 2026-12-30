@@ -399,8 +399,9 @@ Object.assign(IsoGame.prototype, {
       });
       y += Math.ceil(list.length / per) * 52 + 2;
     });
-    const line = txt(X + 12, y + 3, def.line || '', 12, { color: UI.sub, wrap: W - 24, leading: 1 });
-    let H = y - Y + (def.line ? (Number(line.height) || 30) + 12 : 6);
+    const words = LH < 520 && this.surpriseFor(w) ? '' : def.line || '', // a phone on its side has no room for both
+      line = txt(X + 12, y + 3, words, 12, { color: UI.sub, wrap: W - 24, leading: 1 });
+    let H = y - Y + (words ? (Number(line.height) || 30) + 12 : 6);
     if (wet) {
       flood(Y + H + 5);
       H += 22;
@@ -424,6 +425,7 @@ Object.assign(IsoGame.prototype, {
     }
     const dare = this.dareFor(w);
     if (dare) H += this.dareRow(box, dare, X, Y + H, W);
+    H += this.surpriseRow(box, w, X, Y + H, W);
     box.addAt(UIK.wood(this, X, Y, W, Math.ceil(H), 12, { rivets: false }, 0), 0);
     this.uiRect('forecast', X, Y, W, H);
     if (fresh) this.enter(box, -8, 260);

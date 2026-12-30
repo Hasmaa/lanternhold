@@ -11,6 +11,7 @@
 //   with    gifts, or upgrades as 'frost.C2', that work well with it: the card says so when the player has one
 //   here    what it does for a tower of this type on this tile, for the label while building ('' for nothing)
 //   again   it may be taken more than once       filler  only offered when nothing better is left
+//   wren    how many times more damage Wren does with it (hero.js)
 //   old     no longer offered; it stays so that a run saved with it goes on
 // game.boons      the ones taken         game.choosing  the open offer (the game holds still), or null
 // offerBoons()    draws three, opens the offer (td:boonOffer { boons }) and returns them. Seeded.
@@ -106,7 +107,7 @@ globalThis.BOONS = [
   {
     id: 'extraQuiver',
     name: 'Extra Quiver',
-    text: 'Archers shoot one more arrow every time, at another foe.',
+    text: 'Archers and Wren shoot one more arrow, at another foe.',
     icon: 'arrow',
     rarity: 'rare',
     tags: ['steel'],
@@ -146,7 +147,7 @@ globalThis.BOONS = [
   {
     id: 'coldIron',
     name: 'Cold Iron',
-    text: 'Arrows and shells do 20% more damage to chilled foes.',
+    text: "Arrows, Wren's too, and shells hurt chilled foes 20% more.",
     icon: 'swords',
     rarity: 'rare',
     tags: ['steel', 'frost'],
@@ -815,7 +816,7 @@ globalThis.BOONS = [
   {
     id: 'warmHands',
     name: 'Warm Hands',
-    text: 'All towers do 8% more damage.',
+    text: 'All towers and Wren do 8% more damage.',
     icon: 'spark',
     rarity: 'common',
     tags: ['steady'],
@@ -823,6 +824,7 @@ globalThis.BOONS = [
     filler: true,
     on: all,
     need: (g) => g.boons.filter((b) => b.id === 'warmHands').length < 5,
+    wren: 1 + GIFT.warm,
     hooks: {
       stats(s) {
         boonLift(s, 1 + GIFT.warm);

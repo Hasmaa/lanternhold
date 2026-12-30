@@ -18,7 +18,7 @@ Object.assign(IsoGame.prototype, {
     if (!quiet)
       for (const e of this.enemies) {
         const lane = this.laneOf ? this.laneOf(e) : this.path;
-        if (e.hp > 0 && !e.leaked && e.travel > 0 && lane.total - e.travel < left) {
+        if (e.hp > 0 && !e.leaked && !e.back && e.travel > 0 && lane.total - e.travel < left) {
           left = lane.total - e.travel;
           keep = lane.points[lane.points.length - 1];
         }

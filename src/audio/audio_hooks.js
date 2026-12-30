@@ -70,6 +70,8 @@
     splitter: 'slime',
     slimelet: 'slime',
     wraith: 'shade',
+    thief: 'cloth',
+    hauler: 'cloth',
   };
   const BOSS_MATTER = { warden: 'plate', tidemother: 'water', kiln: 'clay', briar: 'wood', king: 'shade' };
   const MATTER_HZ = { cloth: 2600, slime: 1800, water: 1800, shade: 2000, feather: 2600, clay: 2800, stone: 3000 }; // how much of an element's hit it swallows
@@ -87,6 +89,7 @@
   // Foes heard on the move: [sound, ms between two, dB, semitones].
   const PRESENCE = {
     tank: ['brute_step', 650, 0, 0],
+    hauler: ['brute_step', 720, -1, 1],
     flyer: ['wing_beat', 560, -1, 0],
     splitter: ['slime_step', 640, -2, -2],
     herald: ['herald_drum', 1500, -1, 0],
@@ -342,6 +345,20 @@
         st.eDue.set(e, (this.gameTime || 0) + ms);
       });
       this.listen('td:ruinHit', ({ e }) => S.cue('impact_arrow', posOpts(e.x, e.y, 2, { vel: 1 })));
+      // The thief and the hauler (surprises.js).
+      this.listen('td:steal', ({ e }) => {
+        S.cue('sell', posOpts(e.x, e.y, 0));
+        S.cue('elite_arrive', posOpts(e.x, e.y, -8, { when: this.audSoon(0.25) }));
+      });
+      this.listen('td:stealBack', ({ e }) => {
+        S.cue('sell', posOpts(e.x, e.y, 0));
+        S.cue('rank', posOpts(e.x, e.y, -5, { when: this.audSoon(0.2) }));
+      });
+      this.listen('td:haulStart', ({ e }) => S.cue('elite_arrive', posOpts(e.x, e.y, -6)));
+      this.listen('td:haul', ({ t }) => S.cue('repair', posOpts(t.x, t.y, -4)));
+      this.listen('td:haulBack', ({ t, ms }) =>
+        S.cue('build', posOpts(t.x, t.y, 0, { when: this.audSoon(ms / 1000) })),
+      );
       // Wren (hero.js): the archers' own sounds, a little further back.
       this.listen('td:heroShot', ({ h, melee, i }) => {
         if (!melee && i < 3) S.cue('archer_shot', posOpts(h.x, h.y, -6, { when: this.audSoon(i * 0.05) }));

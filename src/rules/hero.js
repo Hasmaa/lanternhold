@@ -5,7 +5,8 @@
 //   heroGo(x, y)        sends Wren to that place, or to the nearest one they can reach (td:heroGo)
 //   heroFan()           Arrow Fan: an arrow at every foe in reach at once (td:heroFan)
 //   heroSave(), heroBack(s)   what a saved run keeps of Wren (saga.js); a run saved without them starts with Wren at the keep
-// Wren is not a tower: gifts, beacons and tower upgrades do not change them. Weather does, as it does for towers.
+// Wren is not a tower: beacons and tower upgrades do not change them. Weather does, as it does for towers, and so do the three
+// gifts that name them: Extra Quiver, Cold Iron (through resistMul) and Warm Hands.
 // Everything runs on the game clock and nothing is rolled, so a seed plays out the same as long as the orders are the same.
 // Part of the IsoGame scene: methods go on IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
@@ -69,10 +70,10 @@ Object.assign(IsoGame.prototype, {
     return !!h && h.here && !h.downUntil;
   },
   heroDamage() {
-    const h = this.hero;
-    return (
-      HERO.damage * (1 + HERO.gain * (h.level - 1)) * ((this.weather && this.weather.dmg && this.weather.dmg.phys) || 1)
-    );
+    const wx = (this.weather && this.weather.dmg && this.weather.dmg.phys) || 1;
+    let n = HERO.damage * (1 + HERO.gain * (this.hero.level - 1)) * wx;
+    for (const b of this.boons) if (b.wren) n *= b.wren;
+    return n;
   },
   heroRange() {
     return HERO.range * ((this.weather && this.weather.rangeMul) || 1);
@@ -225,7 +226,7 @@ Object.assign(IsoGame.prototype, {
         Math.hypot(e.x - h.x, e.y - h.y) <= R
       )
         out.push(e);
-    const left = (e) => this.laneOf(e).total - e.travel;
+    const left = (e) => (e.back ? -1 : this.laneOf(e).total - e.travel); // a thief on its way out comes first
     return out.sort((a, b) => left(a) - left(b) || a.id - b.id);
   },
   heroShoot(e, mul = 1, i = 0) {
@@ -339,6 +340,10 @@ Object.assign(IsoGame.prototype, {
     h.target = e;
     h.aim = Math.atan2(e.y - h.y, e.x - h.x);
     this.heroShoot(e);
+    if (e !== h.foe && this.hasBoon('extraQuiver')) {
+      const o = this.heroFoes().find((q) => q !== e);
+      if (o) this.heroShoot(o, 1, 1);
+    }
   },
   heroWalk(delta) {
     const h = this.hero;

@@ -274,6 +274,7 @@ Object.assign(IsoGame.prototype, {
     this.spendAbility('dawn');
     // The light runs over the island: silenced towers wake, and every tower that is still loading fires, one after the other.
     for (const t of this.towers) {
+      if (t.carried) continue; // on a hauler's shoulders
       t.silencedUntil = Math.min(t.silencedUntil || 0, this.gameTime);
       t.cool = Math.min(t.cool, ((t.c + t.r) % 5) * 50);
     }
