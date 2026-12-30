@@ -2006,21 +2006,33 @@
     spec.uCoreBy = { value: new T.Vector4(...(spec.coreBy || [1, 1, 1, 1])) };
     spec.uVein = { value: new T.Vector4(...(spec.vein || [1, 1, 1, 1])) };
     spec.uVeinCol = { value: new T.Vector3(...(spec.veinCol || [2.6, 0.42, 0.03])) };
-    const joint = [],
-      part = [],
-      ink = [],
-      parts = [];
+    // Of every corner: its joint, its part, and how thick its ink line is. Numbers in one block, grown by doubling: as lists they
+    // left 70 MB behind in the first fight.
+    let joint = new Uint8Array(32768),
+      part = new Uint16Array(32768),
+      ink = new Float32Array(32768),
+      filled = 0;
+    const parts = [];
+    const roomier = (a, n) => {
+      const b = new a.constructor(Math.max(n, a.length * 2));
+      b.set(a);
+      return b;
+    };
     let id = 0;
     yield;
     const geo = yield* W.mergeWork(root, {
       flat: false,
       tag: (o, n) => {
-        const j = up(o);
-        for (let i = 0; i < n; i++) {
-          joint.push(j);
-          part.push(id);
-          ink.push(o.userData.ink);
+        const to = filled + n;
+        if (to > joint.length) {
+          joint = roomier(joint, to);
+          part = roomier(part, to);
+          ink = roomier(ink, to);
         }
+        joint.fill(up(o), filled, to);
+        part.fill(id, filled, to);
+        ink.fill(o.userData.ink, filled, to);
+        filled = to;
         o.geometry.computeBoundingBox();
         const b = o.geometry.boundingBox,
           half = b.getSize(new T.Vector3()).multiplyScalar(0.5),
@@ -2041,6 +2053,9 @@
         id++;
       },
     });
+    joint = joint.subarray(0, filled);
+    part = part.subarray(0, filled);
+    ink = ink.subarray(0, filled);
     yield;
     const A = geo.attributes,
       P = A.position.array,
@@ -2094,7 +2109,7 @@
     yield* W.chunks(n, (i, end) => {
       for (; i < end; i++) {
         const a = corner[i] * 3,
-          l = Math.hypot(sum[a], sum[a + 1], sum[a + 2]) || 1;
+          l = Math.sqrt(sum[a] * sum[a] + sum[a + 1] * sum[a + 1] + sum[a + 2] * sum[a + 2]) || 1;
         for (let c2 = 0; c2 < 3; c2++) {
           SN[i * 3 + c2] = sum[a + c2] / l;
           IC[i * 4 + c2] = C[i * 3 + c2];

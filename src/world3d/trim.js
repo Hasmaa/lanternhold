@@ -313,10 +313,13 @@
       Q = A.aPiece,
       I = g.index.array,
       n = P.count,
-      ids = new Map(),
+      ids = new Map(), // cell -> its first corner; the others follow in `next`
+      next = new Int32Array(n).fill(-1),
+      look = new Float64Array(n), // which way a corner looks, its colour and its part, as one number
       cell = new Float64Array(n), // the cell of a corner
       as = new Uint32Array(n), // the corner that stands for it
-      out = [];
+      out = n > 65535 ? new Uint32Array(I.length) : new Uint16Array(I.length);
+    let m = 0;
     for (let i = 0; i < n; i++) {
       if (i % 3000 === 2999) yield;
       if (S && S.getZ(i) > 0.2) {
@@ -343,21 +346,29 @@
         k =
           k * 512 +
           ((Math.round(Q.getX(i) * 3) * 7 + Math.round(Q.getY(i) * 3) * 31 + Math.round(Q.getZ(i) * 3) * 3) & 511);
-      let l = ids.get(cell[i]);
-      if (!l) ids.set(cell[i], (l = []));
-      let q = 0;
-      while (q < l.length && l[q] !== k) q += 2;
-      if (q === l.length) l.push(k, i);
-      as[i] = l[q + 1];
+      look[i] = k;
+      let q = ids.get(cell[i]);
+      if (q === undefined) {
+        ids.set(cell[i], i);
+        q = i;
+      } else {
+        while (look[q] !== k && next[q] >= 0) q = next[q];
+        if (look[q] !== k) q = next[q] = i;
+      }
+      as[i] = q;
     }
     for (let i = 0; i < I.length; i += 3) {
       if (i % 9000 === 8997) yield;
       const a = I[i],
         b = I[i + 1],
         c = I[i + 2];
-      if (cell[a] !== cell[b] && cell[b] !== cell[c] && cell[a] !== cell[c]) out.push(as[a], as[b], as[c]);
+      if (cell[a] !== cell[b] && cell[b] !== cell[c] && cell[a] !== cell[c]) {
+        out[m++] = as[a];
+        out[m++] = as[b];
+        out[m++] = as[c];
+      }
     }
-    return n > 65535 ? new Uint32Array(out) : new Uint16Array(out);
+    return out.slice(0, m);
   }
   W.roughen = roughen;
   const rough = new WeakMap(), // model -> { of: its index then, geo }
