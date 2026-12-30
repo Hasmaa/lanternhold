@@ -707,6 +707,9 @@
   }
   const onRoad = (x, y) => game.path.cells.has(Math.floor(x) + ',' + Math.floor(y));
 
+  // The island of the title; isTitle while its camera visits the home village (village_ui.js).
+  const menu = (g = game) => !!(g.isW3Menu || g.isTitle);
+
   // ---------- poses ----------
   // P: what the joints should do; it is followed softly, except hop, spin and what is set in `fast`.
   const P = {};
@@ -1049,7 +1052,7 @@
   });
   // n bits fly up `far` tiles in front of a person, z units over the ground.
   function dust(p, far, n, z, hex) {
-    if (!K || !K.chips || tiny) return;
+    if (!K || !K.chips || tiny || p.guest) return; // the islet of the home village has another height
     const q = proj(p.x + Math.cos(p.yaw) * far, p.y - Math.sin(p.yaw) * far);
     K.chips(q.sx, q.sy, z, n, 26, hex, 0.55);
   }
@@ -1071,7 +1074,8 @@
     routed = false, // one way a picture
     stale = false; // the grid no longer fits the island
   const PEOPLE = 7,
-    FEW = 3;
+    FEW = 3,
+    GUESTS = 14; // of the home village
   function muster() {
     crew.length = 0;
     LOOKS.forEach((look, i) => {
@@ -1110,7 +1114,7 @@
   const peace = () =>
     !game.waveActive &&
     !game.over &&
-    !game.isW3Menu &&
+    !menu() &&
     !(game.autoStartAt !== undefined && game.autoStartAt - game.gameTime < 9000);
   const quota = () => {
     const n = tiny ? FEW : PEOPLE;
@@ -1244,10 +1248,10 @@
       const w = wall[p.i % wall.length];
       p.x = w.x;
       p.y = w.y;
-      p.want = game.isW3Menu ? FACE : FACE + 0.35 * Math.sin(clock * 0.3 + p.i * 2.2);
+      p.want = menu() ? FACE : FACE + 0.35 * Math.sin(clock * 0.3 + p.i * 2.2);
       if (party > 0) ACTS.cheer(p, clock);
       else if (scare > 0) ACTS.duck(p, clock);
-      else if (mood < 0.35 && !game.isW3Menu) ACTS.worry(p, clock);
+      else if (mood < 0.35 && !menu()) ACTS.worry(p, clock);
       else ACTS.watch(p, clock);
       if (calm && party <= 0 && p.i < quota()) {
         if (p.leave === undefined) p.leave = p.t + 0.1 + p.i * 0.35;
@@ -1364,15 +1368,70 @@
       }
     }
     // The gate is at a height of its own.
+    follow(p, dt);
+    p.show += (show - p.show) * (1 - Math.exp(-dt * (show ? 14 : 18)));
+    if (p.season !== W.season && (!W.turn || !W.turn.at || !(W.turn.at(p.x, p.y) < 0.4) || p.st === 'in'))
+      p.season = W.season;
+  }
+
+  // Somebody of the home village (village.js): works in one place, or carries things between two.
+  function guest(p, dt) {
+    if (!p.s) {
+      const n = (p.n * 3 + 1) % LOOKS.length;
+      p.look = LOOKS[n];
+      p.kid = !!p.look.kid;
+      p.size = (p.kid ? 0.72 : 1) * TALL * 0.62;
+      p.st = 'act';
+      p.show = 1;
+      p.taps = 0;
+      p.s = { leg: 0, l: 0, r: 0, lean: 0, turn: 0, nod: 0, out: 0, sit: 0, hop: 0, sq: 0 };
+    }
+    p.dt = dt;
+    p.t += dt;
+    p.season = W.season;
+    p.want = p.face;
+    P.spin = P.sway = 0;
+    rest();
+    if (p.tap) {
+      p.tap.t += dt;
+      ACTS.cheer(p, clock);
+      p.want = FACE;
+      if (p.tap.t > p.tap.len) p.tap = null;
+    } else if (W3.home.party > 0) {
+      ACTS.cheer(p, clock);
+      p.want = FACE;
+    } else if (p.b) {
+      // there, a rest, back, a rest
+      const far = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1,
+        walk = far / 0.7,
+        u = cyc(p.t, 2 * walk + 9),
+        at = u * (2 * walk + 9),
+        there = clamp(at / walk) - clamp((at - walk - 4.5) / walk),
+        goes = at < walk ? 1 : at > walk + 4.5 && at < 2 * walk + 4.5 ? -1 : 0;
+      p.x = p.a[0] + (p.b[0] - p.a[0]) * there;
+      p.y = p.a[1] + (p.b[1] - p.a[1]) * there;
+      if (goes) {
+        p.want = yawTo((p.b[0] - p.a[0]) * goes, (p.b[1] - p.a[1]) * goes);
+        stride(p, p.t * 9, 0.6);
+        P.l = P.r = 1.15;
+      } else ACTS[p.job.act](p, p.t);
+    } else {
+      const x = p.x,
+        y = p.y;
+      ACTS[p.job.act](p, p.t);
+      p.x = x;
+      p.y = y;
+      p.want = p.face;
+    }
+    follow(p, dt);
+  }
+  function follow(p, dt) {
     const e = (l) => 1 - Math.exp(-dt * l),
       s = p.s,
       f = P.fast;
     for (const k of ['leg', 'l', 'r', 'lean', 'turn', 'nod', 'out', 'sit', 'hop', 'sq'])
       s[k] += (P[k] - s[k]) * e(k === 'hop' || k === 'leg' ? 40 : 10 + 30 * f);
     p.yaw += turnTo(p.yaw, p.want) * e(p.st === 'act' && !p.tap ? 7 : 12);
-    p.show += (show - p.show) * e(show ? 14 : 18);
-    if (p.season !== W.season && (!W.turn || !W.turn.at || !(W.turn.at(p.x, p.y) < 0.4) || p.st === 'in'))
-      p.season = W.season;
   }
 
   // ---------- drawing ----------
@@ -1390,7 +1449,9 @@
       tool = P.tool === undefined ? (p.job && (p.st === 'walk' || p.st === 'act') ? p.job.tool : '') : P.tool;
     let y = wallH
       ? wall[p.i % wall.length].h - (1 - p.show) * 11 - (mood < 0.35 && !party ? 1.6 : 0)
-      : W.heightAt(p.x, p.y) + (onRoad(p.x, p.y) ? 0.2 : 1.1);
+      : p.guest
+        ? p.h
+        : W.heightAt(p.x, p.y) + (onRoad(p.x, p.y) ? 0.2 : 1.1);
     if (p.ice > 0) y = Math.max(y, -3.2);
     const k = (p.size / 12.4) * (wallH ? 0.82 : p.show);
     D.position.set(p.x * U, y + (s.hop - s.sit * 0.5) * k, p.y * U);
@@ -1427,7 +1488,7 @@
       n++;
     };
     // The gate comes down behind the last one, and is thrown up by a foe that gets through.
-    let shut = !game.isW3Menu && !peace() && crew.every((p) => p.st === 'in' || p.st === 'watch') ? 1 : 0;
+    let shut = !menu() && !peace() && crew.every((p) => p.st === 'in' || p.st === 'watch') ? 1 : 0;
     if (game.over) shut = 0;
     const last = game.path.points[game.path.points.length - 1];
     if (shut)
@@ -1458,6 +1519,27 @@
       put(PROP.SNOW1 | (snow.k >= 2 ? PROP.SNOW2 : 0) | (snow.k >= 3 ? PROP.SNOW3 : 0));
     }
     flush(props, n);
+  }
+  // Only the hats and tools that somebody has now are drawn: the triangles of the others are left out of the index.
+  let had = -1;
+  function fit(n) {
+    const g = people.geometry,
+      a = g.attributes.iA.array;
+    let bits = 0;
+    for (let i = 0; i < n; i++) bits |= a[i * 4 + 3];
+    if (bits === had || !g.index) return;
+    had = bits;
+    const own = g.attributes.aBit.array,
+      ix = g.index.array;
+    let k = 0;
+    for (let v = 0; v < own.length / 3; v += 3)
+      if (bits & own[v * 3 + 1]) {
+        ix[k++] = v;
+        ix[k++] = v + 1;
+        ix[k++] = v + 2;
+      }
+    g.index.needsUpdate = true;
+    g.setDrawRange(0, k);
   }
   function flush(m, n) {
     m.count = n;
@@ -1535,7 +1617,7 @@
     sites.length = 0;
     snow.at = null;
     snow.k = 0;
-    if (g.events && g.events.on && !g.isW3Menu) {
+    if (g.events && g.events.on && !menu(g)) {
       for (const k in HANDLERS) g.events.on(k, HANDLERS[k]);
       g.events.once('shutdown', unhear);
     }
@@ -1544,14 +1626,15 @@
   }
 
   // A click at a map point (world px): the person there looks up, jumps and waves. True when somebody was hit.
+  const guests = () => W3.home?.folk || [];
   function touch(sx, sy) {
-    if (!game || !gate) return false;
+    if (!game) return false;
     let best = null,
       near = 15;
-    for (const p of crew) {
+    for (const p of [...crew, ...guests()]) {
       if (p.st === 'in' || p.show < 0.5) continue;
       const q = proj(p.x, p.y),
-        h = p.st === 'watch' ? wall[p.i % wall.length].h : W.heightAt(p.x, p.y),
+        h = p.st === 'watch' ? wall[p.i % wall.length].h : p.guest ? p.h : W.heightAt(p.x, p.y),
         dx = q.sx - sx,
         dy = q.sy - 0.866 * (h + p.size * 0.5) - sy,
         d = Math.hypot(dx, dy * 0.8);
@@ -1619,7 +1702,9 @@
           .replace('#include <begin_vertex>', `#include <begin_vertex>\n${BEND}`);
       };
       depth.customProgramCacheKey = () => 'villagers-depth';
-      people = mesh(personShape(), PEOPLE, mat, depth);
+      people = mesh(personShape(), PEOPLE + GUESTS, mat, depth);
+      if (people.geometry.setIndex)
+        people.geometry.setIndex(new T.BufferAttribute(new Uint16Array(people.geometry.attributes.position.count), 1));
       props = mesh(propShape(), 2, mat, depth);
       const root = new T.Group();
       root.name = 'villagers';
@@ -1670,7 +1755,7 @@
       clock += dt;
       party = Math.max(0, party - dt);
       scare = Math.max(0, scare - dt);
-      mood = g.isW3Menu ? 1 : clamp((g.lives ?? 20) / (g.maxLives || 20));
+      mood = menu(g) ? 1 : clamp((g.lives ?? 20) / (g.maxLives || 20));
       routed = false;
       if (sites.length) toSite(sites.shift());
       const calm = peace();
@@ -1681,6 +1766,13 @@
         step(p, dt, calm && p.i < many);
         if (p.show > 0.03 && p.st !== 'in') write(p, n++);
       }
+      const own = n;
+      for (const p of guests()) {
+        if (n - own >= GUESTS) break;
+        guest(p, dt);
+        if (p.s) write(p, n++);
+      }
+      fit(n);
       flush(people, n);
       drawProps(dt);
     },

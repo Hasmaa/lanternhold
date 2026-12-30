@@ -1121,6 +1121,8 @@ globalThis.W3 = (() => {
   // frame, in uv). on is 1 only while the game's own view is drawn. mark is added to the alpha of a figure's pixels, so the
   // composite knows them; reflections and HUD pictures draw with 0. thick: how many hits land together (set by fx.js).
   W.fig = { tex: { value: null }, vel: { value: null }, on: { value: 0 }, mark: { value: 0 }, thick: { value: 0 } };
+  // A round place in the sea that the lens keeps sharp: x, z, radius (0: none).
+  W.inFocus = { value: { x: 0, y: 0, z: 0 } };
   const lightCentre = [(COLS * U) / 2, 0, (ROWS * U) / 2];
   function buildLights() {
     const T = W.T;
@@ -1523,7 +1525,7 @@ globalThis.W3 = (() => {
     // Composite: contact shadows, occlusion, bounce light, local lights, beams. Alpha carries the lens blur amount, -1 on an enemy.
     const vec4s = (n) => ({ value: Array.from({ length: n }, () => new T.Vector4()) });
     pComp = pass(
-      `${VIEW} ${W.GLSL} uniform sampler2D tS, tA, tV; uniform highp sampler2D tL; uniform vec2 uAPx, uVPx; uniform vec3 uSunV, uAmb, uHaze; uniform float uHazeA, uAO, uGI, uFogL, uCon; uniform vec4 uL[${MAX_LIGHTS}], uLC[${MAX_LIGHTS}]; uniform highp sampler2D uLMap; uniform sampler2D uFig; uniform float uFigs, uThick;
+      `${VIEW} ${W.GLSL} uniform sampler2D tS, tA, tV; uniform highp sampler2D tL; uniform vec2 uAPx, uVPx; uniform vec3 uSunV, uAmb, uHaze; uniform float uHazeA, uAO, uGI, uFogL, uCon; uniform vec4 uL[${MAX_LIGHTS}], uLC[${MAX_LIGHTS}]; uniform highp sampler2D uLMap; uniform sampler2D uFig; uniform float uFigs, uThick; uniform vec3 uClear;
       void main(){
         vec4 t = texture2D(tS, vUv); vec3 c = safe(t.rgb);
         if (c.r < 0.) { float n = 0.; c = vec3(0.); for (int i = 0; i < 4; i++) { vec2 o = i == 0 ? vec2(1., 0.) : i == 1 ? vec2(-1., 0.) : i == 2 ? vec2(0., 1.) : vec2(0., -1.); vec3 q = safe(texture2D(tS, vUv + o * uTexel * 2.).rgb); if (q.r >= 0.) { c += q; n += 1.; } } c /= max(n, 1.); t.a = 1.; }
@@ -1575,7 +1577,7 @@ globalThis.W3 = (() => {
         // Haze gathers over the sea and towards the top of the frame, and stays thin over the board.
         float sd = w3island(wp.xz / ${U.toFixed(4)}); c = mix(c, uHaze, clamp(uHazeA * (.7 + 1.1 * smoothstep(-.3, .5, vUv.y - .5)) * mix(.1, 1.35, smoothstep(-3.5, 3., sd)), 0., .8));
         // The island stays sharp; the sea, far from the coast, falls out of focus like a photographed miniature.
-        float coc = smoothstep(1.5, 9., sd);
+        float coc = smoothstep(1.5, 9., sd); if (uClear.z > 0.) coc *= smoothstep(uClear.z, uClear.z * 1.5, distance(wp.xz, uClear.xy)); // the home village stays sharp too
         gl_FragColor = vec4(c, t0 > 1.5 ? -1. : coc); }`,
       {
         ...viewU,
@@ -1600,6 +1602,7 @@ globalThis.W3 = (() => {
         uL: vec4s(MAX_LIGHTS),
         uLC: vec4s(MAX_LIGHTS),
         uLMap: { value: null },
+        uClear: W.inFocus,
       },
     );
 

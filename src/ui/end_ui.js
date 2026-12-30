@@ -571,6 +571,7 @@ globalThis.EndUI = (() => {
               'div.gifts',
               null,
               GoalsUI.gifts(r),
+              VillageUI.gift(r, () => VillageUI.visit(g)),
               DailyUI.next(),
               r.record &&
                 r.best &&

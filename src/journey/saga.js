@@ -487,6 +487,7 @@
       endless: {}, // island -> { wave, score, ms }
       voyage: { won: 0, level: 0, step: 0, runs: 0 }, // the highest level won; the furthest stop reached on the highest level tried; how many
       losses: {}, // island -> defeats since the last win there
+      village: Village.blank(), // see village.js
       counters: { runs: 0, wins: 0, kills: 0, built: 0, fusions: 0, reactions: 0, flawless: 0 },
       last: { island: 'hearthrock', difficulty: 'keeper' },
     };
@@ -560,6 +561,7 @@
     if (isObj(raw.losses))
       for (const { id } of ISLANDS) if (num(raw.losses[id])) p.losses[id] = Math.max(0, raw.losses[id]);
     if (isObj(raw.counters)) for (const k in p.counters) p.counters[k] = Math.max(0, num(raw.counters[k]));
+    p.village = Village.clean(raw.village, p);
     if (isObj(raw.last))
       p.last = {
         island: islandOf(raw.last.island) ? raw.last.island : 'hearthrock',
@@ -1408,6 +1410,7 @@
     live = g;
     dirty = false;
     S.embersBefore = earned(P()); // an endless record is written as the run goes, so the end screen
+    S.villageBefore = Village.built(P());
     S.farBefore = P().endless[Run.island] || null; // compares with what stood here at the start
     const K = S.keep,
       resume = Run.resume;
@@ -1497,7 +1500,10 @@
       const k = level > 1 ? 'improved' : 'repaired';
       K[k] = num(K[k]) + 1;
       if (mod('freeRepair') && level === 1 && K.repaired === 1) refund(cost);
-      if (S.record) award('repair', { g });
+      if (S.record) {
+        P().village.repairs++;
+        award('repair', { g });
+      }
       change();
     });
     g.listen('td:reaction', ({ kind }) => {
@@ -1557,6 +1563,12 @@
       if (S.record && src && src.kills >= 100) award('kill', { g, src });
     });
     g.listen('td:bossDeath', ({ e }) => {
+      if (S.record && !isLesser(e)) {
+        const v = P().village;
+        v.bosses++;
+        v.boss = v.boss || bossIdOf(e);
+        dirty = true;
+      }
       if (S.record)
         award('boss', {
           g,
@@ -1688,6 +1700,7 @@
         record: false,
         best: null,
         story: [],
+        village: null, // what this run brought to the home village, see village.js
       };
     if (Run.vs) res.vs = { score: Run.vs.score, beaten: res.score > Run.vs.score, guest: Run.vs.guest };
     if (S.record && isGuest()) {
@@ -1768,6 +1781,7 @@
       }
     }
     if (S.record) {
+      res.village = Village.news(S.villageBefore, p);
       dirty = false;
       Profile.save();
     }

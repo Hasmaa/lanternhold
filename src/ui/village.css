@@ -1,0 +1,14 @@
+/* The home village (village_ui.js). Same measures and materials as shell.css. */
+.village .sea { position: absolute; inset: 0; }
+.village .vil { left: auto; right: 2rem; translate: 0 -50%; width: 38rem; max-height: calc(100vh - 4rem); gap: 1rem; padding: 2rem 2.2rem; }
+.village.leave .vil { opacity: 0; transition: opacity .3s; }
+.village .steps { display: flex; flex-direction: column; gap: .5rem; margin: 0 -.8rem; padding: 0 .8rem; }
+.vstep { position: relative; display: flex; align-items: center; gap: 1.1rem; padding: .7rem 1rem; border-radius: 1.1rem; background: rgba(20,10,4,.3); line-height: 1.25; }
+.vstep > span { flex: 1; min-width: 0; } .vstep b { display: block; font-size: 1.5rem; font-weight: 600; } .vstep small { display: block; color: var(--sub); }
+.vstep > .ic { flex: none; width: 2.2rem; height: 2.2rem; color: rgba(255,240,214,.35); } .vstep.done > .ic { color: #a8e06a; }
+.vstep.near { background: rgba(255,211,77,.13); box-shadow: inset 0 0 0 .1rem rgba(255,211,77,.45); } .vstep.near > .ic { color: var(--gold); }
+.vstep.new { animation: rise .4s; background: rgba(168,224,106,.16); box-shadow: inset 0 0 0 .1rem rgba(168,224,106,.5); }
+.vnew { font-style: normal; font-weight: 600; font-size: 1.2rem; padding: .1rem .8rem; border-radius: 1rem; color: #24380c; background: #a8e06a; }
+.vstep .prog { margin-top: .5rem; background: linear-gradient(90deg, #a8701f calc(var(--p) * 100%), rgba(255,240,214,.14) 0); } .vstep .prog em { color: #fff3d8; text-shadow: 0 .1rem .2rem rgba(0,0,0,.6); }
+.tall .village .vil { left: 1.2rem; right: 1.2rem; top: auto; bottom: 1.2rem; translate: 0 0; width: auto; max-height: 48vh; }
+.btn.villb.has kbd { background: #a8e06a; color: #24380c; }

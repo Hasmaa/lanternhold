@@ -90,7 +90,7 @@
       { ...W.uniforms, uCloud: { value: 1 }, uMid: u.uMid, uThick: u.uThick },
     );
     S.march = pass(
-      `${W.GLSL} ${NOISE3} varying vec2 vUv; uniform sampler2D uCov; uniform vec3 uC0, uSunDir, uSunCol, uSkyCol, uLow, uAuA; uniform vec2 uMid, uSize, uClear[4]; uniform vec4 uBolt; uniform float uFair, uDark, uAurora;
+      `${W.GLSL} ${NOISE3} varying vec2 vUv; uniform sampler2D uCov; uniform vec3 uC0, uSunDir, uSunCol, uSkyCol, uLow, uAuA; uniform vec2 uMid, uSize, uClear[5]; uniform vec4 uBolt; uniform float uFair, uDark, uAurora;
       const vec3 R = vec3(.70710678, 0., -.70710678), Up = vec3(-.35355339, .8660254, -.35355339), D = vec3(-.61237244, -.5, -.61237244);
       float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
       vec3 cover(vec3 p){ vec2 g = p.xz - uSunDir.xz / uSunDir.y * ${((H0 + H1) / 2 + 30).toFixed(1)}; return texture2D(uCov, (g - uMid) / ${MAP}. + .5).rgb; }
@@ -108,7 +108,7 @@
         vec2 s = (vUv - .5) * uSize; vec3 Q = uC0 + R * s.x + Up * s.y;                          // a point of this pixel's ray
         vec3 g0 = Q - D * (Q.y / D.y); vec2 tile = g0.xz / U_; float sd = w3island(tile), keep = smoothstep(1.2, 9.5, sd + (w3noise(tile * .5) - .5) * 2.) * uFair;
         vec2 o = vec2((g0.x - g0.z) * .70710678, -(g0.x + g0.z) * .35355339 + 228.);           // the same point in logical px, sy upside down
-        for (int i = 0; i < 4; i++) keep *= 1. - smoothstep(150., 70., length((o - uClear[i]) * vec2(1., 1.25)));     // clouds part round the islets
+        for (int i = 0; i < 5; i++) keep *= 1. - smoothstep(150., 70., length((o - uClear[i]) * vec2(1., 1.25)));     // clouds part round the islets
         vec3 col = vec3(0.); float tr = 1.;
         if (keep > .02) {
           vec3 a = Q - D * ((Q.y - ${H1}.) / D.y), acc = vec3(0.); const int N = 64; float L = ${(H1 - H0) / 0.5}., st = L / float(N), j = ign(gl_FragCoord.xy);
@@ -417,9 +417,10 @@
             [-232, 104],
             [535, 96],
             [392, 545],
+            [-325, 512],
           ].map(([x, y]) => new T.Vector2(x, 328 - y)),
         },
-      }); // lighthouse, windmill, wooded islet, drowned gate (see landmarks.js)
+      }); // lighthouse, windmill, wooded islet, drowned gate, home village (see landmarks.js)
       buildClouds();
       buildMist();
       const V = [];

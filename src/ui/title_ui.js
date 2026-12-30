@@ -155,12 +155,20 @@ globalThis.TitleUI = (() => {
                 cue: 'none',
                 key: SagaLink.embers() ? String(SagaLink.embers()) : null,
               }),
+              !fresh &&
+                btn('Village', () => VillageUI.open(), {
+                  icon: 'house',
+                  cls: `plain villb ${Village.fresh().length ? 'has' : ''}`,
+                  cue: 'none',
+                  key: Village.fresh().length ? 'New' : null,
+                }),
               btn('Settings', () => SettingsUI.open(), { icon: 'gear', cls: 'plain', cue: 'none' }),
             ),
           ),
         );
       },
     });
+    VillageUI.arrived();
     ShareUI.invite(); // the page was opened with a friend's challenge
   };
   return U;
