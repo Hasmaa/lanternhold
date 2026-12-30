@@ -95,6 +95,10 @@
     group: 'dev',
     tip: 'Milliseconds, picture sizes and draw calls in a corner',
   });
+  // How large towers and foes stand on the island. The road and the tiles stay as they are, so smaller means more room.
+  const SIZES = [0.55, 0.7, 0.85, 1].map((v) => ({ value: v, label: Math.round(v * 100) + '%' }));
+  TDSettings.register('towerSize', { def: 0.7, kind: 'choice', label: 'Tower size', group: 'dev', options: SIZES });
+  TDSettings.register('foeSize', { def: 0.7, kind: 'choice', label: 'Foe size', group: 'dev', options: SIZES });
   // The shell's own switches (settings_ui.js, coach.js, story_ui.js, boot.js).
   TDSettings.register('coachTips', { def: true, label: 'Tips from Lumen', group: 'game' });
   TDSettings.register('storyScenes', { def: true, label: 'Story scenes', group: 'game' });

@@ -783,7 +783,7 @@
           return [c[0] + (x * cy + z * sn) * r, c[1] + y * r * sy, c[2] + (z * cy - x * sn) * r];
         },
       );
-    if (detail > 2) b.split(cut(detail), cut(detail > 3 ? 3 : 2));
+    if (detail > 1) b.split(cut(detail), cut(detail > 3 ? 3 : detail > 2 ? 2 : r > 2 ? 1 : 0));
     else cut(detail)(b);
   }
   function boulders(seed, list) {
@@ -3622,7 +3622,14 @@
           lift / (s * (0.72 + 0.5 * k)),
         );
       }
-    for (const l of cells.values()) {
+    // Seen whole, the lawn is four meshes, one for each kind of tuft: every mesh is a job of its own for the processor, whatever it
+    // holds. Close by, the squares outside the picture can be left out.
+    const lawns = [0, 1, 2, 3].map((kind) => ({ kind, far: true, M: [], N: [], R: [] }));
+    for (const l of cells.values()) for (const k of ['M', 'N', 'R']) for (const v of l[k]) lawns[l.kind][k].push(v);
+    yield;
+    for (const l of [...lawns, ...cells.values()]) {
+      if (!l.R.length) continue;
+      if (l.far) yield;
       // aR: how early in the thinning of a season a tuft goes. They lie in that order, in 64 steps; upTo[i]: how many tufts
       // the first i steps hold. See thinGrass.
       const n = l.R.length,
@@ -3639,18 +3646,18 @@
         m = sorted(l.M, 16),
         aN = sorted(l.N, 4),
         aR = sorted(l.R, 1);
-      total += n;
-      const at = new T.Vector3((l.cx * CHUNK - 1 + CHUNK / 2) * U, 0, (l.cy * CHUNK - 1 + CHUNK / 2) * U),
-        pair = [GEO.tuftFar[l.kind], GEO.tuft[l.kind]].map((geo) => {
-          const im = new T.InstancedMesh(attach(geo, { aN, aR }), MATS.grass, n);
-          im.instanceMatrix = m;
-          im.boundingSphere = new T.Sphere(at, CHUNK * U * 0.72 + 16);
-          im.receiveShadow = true;
-          g.add(im);
-          return im;
-        });
-      pair.upTo = upTo;
-      chunks.push(pair);
+      if (l.far) total += n;
+      const im = new T.InstancedMesh(attach((l.far ? GEO.tuftFar : GEO.tuft)[l.kind], { aN, aR }), MATS.grass, n);
+      im.instanceMatrix = m;
+      if (l.far) im.frustumCulled = false;
+      else
+        im.boundingSphere = new T.Sphere(
+          new T.Vector3((l.cx * CHUNK - 1 + CHUNK / 2) * U, 0, (l.cy * CHUNK - 1 + CHUNK / 2) * U),
+          CHUNK * U * 0.72 + 16,
+        );
+      im.receiveShadow = true;
+      g.add(im);
+      chunks.push({ im, upTo, far: !!l.far });
     }
     W.stats.grass = total;
   }
@@ -3660,10 +3667,10 @@
       f = UNI.uTurn.value,
       most = f > 2 ? a.y : f < -0.5 ? a.x : Math.max(a.x, a.y),
       steps = Math.min(64, Math.floor(most * 64) + 1);
-    for (const pair of chunks)
-      if (pair.steps !== steps) {
-        pair.steps = steps;
-        for (const im of pair) im.count = pair.upTo[steps];
+    for (const c of chunks)
+      if (c.steps !== steps) {
+        c.steps = steps;
+        c.im.count = c.upTo[steps];
       }
   }
   // The grass of a season, before (0) or behind (1) the front.
@@ -5222,10 +5229,7 @@
       fit(groups.scenes, zoomed);
       groups.grass.visible = W.gfx.grass;
       if (W.gfx.grass) thinGrass();
-      for (const [far, close] of chunks) {
-        far.visible = !zoomed;
-        close.visible = zoomed;
-      }
+      for (const c of chunks) c.im.visible = c.far !== zoomed;
       for (const [x, y, z, color, p, r, tile] of lamps)
         if (!(tidyNow[tile] > 0.9))
           W.light?.(

@@ -263,7 +263,7 @@ Object.assign(IsoGame.prototype, {
       }
       if (!m || !m.box.active) marks.set(t, (m = this.makeCutMark(t))); // a new window size takes the old one away
       const p = proj(t.x, t.y),
-        up = W3.on && W3.towerHeight ? W3.towerHeight(t.key, t.nodes) * 0.5 : 24;
+        up = W3.on && W3.towerHeight ? W3.towerHeight(t.key, t.nodes) * 0.5 * TDSettings.get('towerSize') : 24;
       this.uiPoint(p.sx, p.sy - up, m.at);
       m.box.setVisible(!this.uiBusy()).setScale(this.reduced() ? 1 : 1 + 0.08 * Math.sin(this.time.now / 110 + t.c));
     }

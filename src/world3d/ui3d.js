@@ -2258,6 +2258,7 @@ globalThis.UI3 = (() => {
   // own clock: ahead is how long ago the world's time stood still.
   let before = 0,
     begun = 0;
+  const lively = (c) => [c.hov, c.sel, c.hop, c.hit, c.wave, c.spin].some((v) => v > 0.03) || c.low;
   function atlas(game, half) {
     const now = performance.now(),
       dt = Math.min(0.1, (now - (before || now)) / 1000),
@@ -2282,7 +2283,10 @@ globalThis.UI3 = (() => {
     // Toolbar towers move at 30 pictures a second, whatever the pace of the world, and at 20 while the card is short of time.
     // They take turns, so every picture has about the same number of them to draw.
     busy = W.slices > 1 || W.slicing.late > 0.04 ? 4 : Math.max(0, busy - dt);
-    const wait = busy > 0 ? 1 / 20 : 1 / 30,
+    // On a tablet or a phone each of these little pictures costs as much as a tenth of the island. There a tower on the toolbar
+    // moves while it is picked, and the coin, the heart and the flag hurry only when something happens to them.
+    const still = W.handheld || W.gfx.small,
+      wait = busy > 0 ? 1 / 20 : 1 / 30,
       cards = [];
     let i = 0;
     for (const n in U3.cells) {
@@ -2297,6 +2301,7 @@ globalThis.UI3 = (() => {
       if (c.off) {
         c.off = false;
         if (c.ready) wipe(c);
+        c.redo = true;
       }
       c.acc += dt;
       if (mail.length > 2 && !W.sync && !c.direct && (c.ready || c.sent)) continue; // enough on the way
@@ -2306,10 +2311,10 @@ globalThis.UI3 = (() => {
         c.selected ||
         c.armed ||
         W.sync ||
-        (c.paint !== 'card' && (tick + i) % c.every === 0)
+        (c.paint !== 'card' && (tick + i) % (still && !lively(c) ? c.every * 4 : c.every) === 0)
       )
         todo.push(c);
-      else if (c.paint === 'card') cards.push(c);
+      else if (c.paint === 'card' && (!still || c.redo || lively(c))) cards.push(c);
     }
     owed = Math.min(cards.length, owed + (cards.length * dt) / wait);
     cards.sort((p, q) => q.acc - p.acc);
@@ -2336,6 +2341,7 @@ globalThis.UI3 = (() => {
           fail(c, e);
         }
         c.acc = 0;
+        c.redo = false;
       }
       finish();
     } finally {
@@ -2726,7 +2732,10 @@ globalThis.UI3 = (() => {
     restore() {
       mail = [];
       spare = [];
-      for (const n in U3.cells) U3.cells[n].sent = false;
+      for (const n in U3.cells) {
+        U3.cells[n].sent = false;
+        U3.cells[n].redo = true;
+      }
       W.leanShadow(big);
       W.leanShadow(small);
       stage.environment = W.scene.environment; // the sky's light was drawn again too

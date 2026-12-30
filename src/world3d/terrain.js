@@ -1619,7 +1619,7 @@
       ground.renderOrder = 1; // after the grass and the models, which hide much of it
       for (const m of [ground, cliff, fringe]) {
         m.receiveShadow = true;
-        m.castShadow = m !== ground;
+        m.castShadow = m === cliff; // the blades that hang over the edge are too thin for a shadow anyone sees
         m.frustumCulled = false;
       } // the sun sees only the top of the ground, and shadows are drawn from the far sides of things
 

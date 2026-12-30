@@ -108,7 +108,7 @@ Object.assign(IsoGame.prototype, {
       e.marked = false;
       return;
     }
-    const w = Math.max(18, r * 1.7) * (prime ? 1 : 1 - 0.22 * pack),
+    const w = Math.max(16, r * 1.7 * (0.4 + 0.6 * TDSettings.get('foeSize'))) * (prime ? 1 : 1 - 0.22 * pack),
       tall = 3.5 - (prime ? 0 : pack),
       x = p.sx - w / 2;
     // In a crowd, a bar that would cover an earlier one climbs above it, gliding there so it never jumps.

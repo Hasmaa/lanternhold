@@ -48,7 +48,7 @@ Object.assign(IsoGame.prototype, {
     let best = here;
     for (const t of this.towers) {
       const p = proj(t.x, t.y),
-        tall = W3.on && W3.towerHeight ? W3.towerHeight(t.key, t.nodes) * 0.866 : 44,
+        tall = W3.on && W3.towerHeight ? W3.towerHeight(t.key, t.nodes) * 0.866 * TDSettings.get('towerSize') : 44,
         up = p.sy - w.y;
       if (Math.abs(w.x - p.sx) < 13 && up > 0 && up < tall && behind(t) && (!best || t.x + t.y > best.x + best.y))
         best = t;

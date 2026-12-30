@@ -3480,7 +3480,9 @@
     s.fl *= Math.exp(-dt * 8);
     const grow0 = quiet ? 1 : Math.min(1, 0.5 + e.travel * 0.9),
       out = leave >= 0 ? 0.55 * (1 - leave * leave) : 0.55 + 0.45 * W.smooth(0.15, 1.1, rem),
-      sc = s.sc * Math.max(0, grow0) * out * (quiet && big ? 66 / spec.h : quiet && spec.h > 52 ? 52 / spec.h : 1);
+      size = quiet ? 1 : TDSettings.get('foeSize'), // a figure in a panel or in the codex keeps its size
+      sc =
+        size * s.sc * Math.max(0, grow0) * out * (quiet && big ? 66 / spec.h : quiet && spec.h > 52 ? 52 / spec.h : 1);
     s.alt = fly
       ? spec.alt * (quiet ? 0.18 : 0.35 + 0.65 * W.smooth(0.1, 1.8, e.travel)) * (1 - (0.45 * (1 - out)) / 0.45)
       : 0;
@@ -3489,7 +3491,7 @@
       li = Math.floor(lt),
       want = stun || dead ? 0 : (W.hash2(li, s.seed * 53) - 0.5) * (W.hash2(li, 7) > 0.45 ? 1.5 : 0.2);
     s.look = ease(s.look, want * (1 - s.cheer), 1 - Math.exp(-dt * 5));
-    const raw = (e.travel * W.U * spec.turn) / s.sc + (e.phase || 0),
+    const raw = (e.travel * W.U * spec.turn) / (size * s.sc) + (e.phase || 0),
       phase = raw % (PI * 2),
       h = spec.h * sc;
     for (const q in P) P[q] = 0;

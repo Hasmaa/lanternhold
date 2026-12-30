@@ -4994,11 +4994,12 @@
       W.pos(t.x, t.y, 0, X.p); // a heavy shot squeezes the tower a little
       const q = t.key === 'cannon' ? 0.022 : 0.008;
       const F = game === W.game && W.feel ? W.feel.read(t) : CALM, // a landing, a neighbour's landing, a cheer (feel.js)
-        wide = 1 + q * stiff + 0.5 * F.sq;
+        size = game === W.game ? TDSettings.get('towerSize') : 1, // in the bar and in panels it stays as it is
+        wide = size * (1 + q * stiff + 0.5 * F.sq);
       S.cheer = F.cheer;
       S.duck = F.duck;
       X.p.y += F.up;
-      foot.compose(X.p, X.q.identity(), X.s.set(wide, 1 - q * 1.3 * stiff - F.sq, wide));
+      foot.compose(X.p, X.q.identity(), X.s.set(wide, size * (1 - q * 1.3 * stiff - F.sq), wide));
       base.copy(foot);
       // Ground first, then the body, which is assembled piece by piece when built or upgraded.
       const own = { frost: 1, fire: 2, lightning: 3, thorn: 6, beacon: 7 }[m.type],
@@ -5110,7 +5111,7 @@
       }
       if (st.off > 0) hexed(m, st.off, time);
       if (m.lamp && game === W.game)
-        W.light(t.x * W.U, m.h, t.y * W.U, m.lamp[0], m.lamp[1] * on * (1 - S.off) * (1 + 0.8 * S.flash), 150);
+        W.light(t.x * W.U, m.h * size, t.y * W.U, m.lamp[0], m.lamp[1] * on * (1 - S.off) * (1 + 0.8 * S.flash), 150);
       S.off = S.cheer = S.duck = 0;
     },
     // The second tower of a fusion jumps into the first: an arc, two turns, smaller and smaller.
@@ -5122,7 +5123,7 @@
       Object.assign(S, IDLE);
       S.grow = 1;
       const k = u * u * (3 - 2 * u),
-        s = 1 - 0.8 * k * k;
+        s = TDSettings.get('towerSize') * (1 - 0.8 * k * k);
       W.pos(lerp(b.x, a.x, k), lerp(b.y, a.y, k), 0, X.p);
       X.p.y += 62 * Math.sin(u * Math.PI) + to.model.h * 0.55 * k;
       foot.compose(X.p, X.q.setFromEuler(X.e.set(0, k * TAU, 0)), X.s.set(s, s * (1 + 0.2 * Math.sin(u * Math.PI)), s));
@@ -5179,9 +5180,10 @@
     const st = state.get(t),
       m = st && st.model,
       yaw = st ? st.yaw : t.aim,
-      reach = m ? m.reach || 0 : t.key === 'archer' ? 14 : t.key === 'cannon' ? 19 : 0;
+      size = TDSettings.get('towerSize'),
+      reach = size * (m ? m.reach || 0 : t.key === 'archer' ? 14 : t.key === 'cannon' ? 19 : 0);
     const p = proj(t.x + (Math.cos(yaw) * reach) / W.U, t.y + (Math.sin(yaw) * reach) / W.U);
-    return { sx: p.sx, sy: p.sy - 0.866 * ((m ? m.h : 42) + W.heightAt(t.x, t.y)) };
+    return { sx: p.sx, sy: p.sy - 0.866 * ((m ? m.h : 42) * size + W.heightAt(t.x, t.y)) };
   };
   // Height of the top of a tower's silhouette, for framing previews.
   W.crownHeight = (type, nodes = [], el = '') => crownY(safeModel(type, nodes), el);

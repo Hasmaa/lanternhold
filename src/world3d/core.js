@@ -84,7 +84,7 @@ globalThis.W3 = (() => {
       lens: true,
     },
     balanced: {
-      out: 0.7,
+      out: 0.8,
       small: false,
       ao: true,
       air: true,
@@ -96,7 +96,7 @@ globalThis.W3 = (() => {
       lens: true,
     },
     fast: {
-      out: 0.5,
+      out: 0.75,
       small: true,
       ao: false,
       air: false,
@@ -104,7 +104,7 @@ globalThis.W3 = (() => {
       mirror: false,
       grass: false,
       soft: false,
-      sunEvery: 4,
+      sunEvery: 2,
       lens: false,
     },
   };
@@ -1925,16 +1925,15 @@ globalThis.W3 = (() => {
       }
     }
   }
-  // What a pass that is switched off leaves behind: no light added (rgb 0), nothing darkened (a 1).
-  function blank(rt) {
-    const R = W.renderer,
-      c = R.getClearColor(new W.T.Color()),
-      a = R.getClearAlpha();
-    R.setRenderTarget(rt);
-    R.setClearColor(0x000000, 1);
-    R.clear();
-    R.setClearColor(c, a);
-  }
+  // What a pass that is switched off leaves behind: no light added (rgb 0), nothing darkened (a 1). One pixel is enough.
+  let none = null;
+  const nothing = () => {
+    if (!none) {
+      none = new W.T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+      none.needsUpdate = true;
+    }
+    return none;
+  };
   function* post() {
     const R = W.renderer,
       cam = W.camera,
@@ -1969,7 +1968,7 @@ globalThis.W3 = (() => {
           pBlur.uniforms.uDir.value.set((x * step) / aoRT.width, ((1 - x) * step) / aoRT.height);
           draw(pBlur, x ? aoRT2 : aoRT);
         }
-    } else blank(aoRT);
+    }
     const u = pVol.uniforms,
       c = pComp.uniforms,
       shadow = sun.shadow.map && sun.shadow.map.depthTexture;
@@ -1984,10 +1983,10 @@ globalThis.W3 = (() => {
       draw(pVol, volRT);
       pSoft.uniforms.uPx.value.set(1 / volRT.width, 1 / volRT.height);
       draw(pSoft, softRT);
-    } else blank(softRT);
+    }
     c.tS.value = sceneRT.texture;
-    c.tA.value = aoRT.texture;
-    c.tV.value = softRT.texture;
+    c.tA.value = W.gfx.ao ? aoRT.texture : nothing();
+    c.tV.value = W.gfx.air ? softRT.texture : nothing();
     c.uAPx.value.set(1 / aoRT.width, 1 / aoRT.height);
     c.uVPx.value.set(1 / volRT.width, 1 / volRT.height);
     c.uSunV.value.copy(W.sunDir).transformDirection(cam.matrixWorldInverse);
@@ -2423,10 +2422,14 @@ globalThis.W3 = (() => {
   function fit() {
     const dpr = window.devicePixelRatio || 1,
       { out, small } = W.gfx;
-    W.outPr = W.fullPr = Math.max(0.8, Math.max(dpr, Math.min(2, dpr * 1.25)) * out);
+    W.outPr = W.fullPr = Math.max(0.8, Math.max(dpr, Math.min(2, dpr * 1.25)) * Math.min(out, W.handheld ? 0.875 : 1));
     SCALES.length = 0;
     SCALES.push(...(W.handheld || small ? [0.5, 0.585] : []), 0.667, 0.75, 0.85, 1);
     if (dpr < 1.6 && !small) SCALES.forEach((v, i) => (SCALES[i] = Math.max(v, 0.8 + i * 0.05)));
+    // Below a pixel a point the picture is mush, whatever is made of it afterwards.
+    const least = Math.min(1, Math.max((dpr < 1.6 && small ? 0.75 : 1) / W.outPr, W.handheld || small ? 0 : 0.667));
+    SCALES.splice(0, SCALES.length, ...SCALES.filter((v) => v > least + 0.03));
+    SCALES.unshift(least);
   }
   // 'best', 'balanced' or 'fast'; works at once, also in the middle of a run.
   W.setQuality = (name) => {
@@ -2517,27 +2520,32 @@ globalThis.W3 = (() => {
       }
       P.free.push(q);
     }
-    if (!P.ext) P.ms.push(P.gap > 19 ? P.gap : 13); // no clock on this card: the gaps between pictures tell only when it is too slow
+    // No clock on this card (all of Safari on iPads): late pictures tell that it is too much, not by how much, so one size at a time.
+    if (!P.ext) P.ms.push(slicing.late > 0.12 ? BUDGET * 1.1 : BUDGET * 0.9);
     while (P.ms.length > 24) P.ms.shift();
     if (P.ms.length < 12) return;
     // Two frames on the card at once overlap, and its clock then counts the same time twice. But then the card is never idle
     // and the gap between pictures is what one costs; and when it is idle the clock is right. So the smaller one is true.
-    P.gpu = Math.min(P.ms.reduce((a, b) => a + b, 0) / P.ms.length, P.gap);
+    P.gpu = Math.min(P.ms.reduce((a, b) => a + b, 0) / P.ms.length, P.ext ? P.gap : 1e9);
     if (W.fixedScale || raw > 250) return;
     // While pictures are dealt out, more slices come before a smaller scene, and a bigger scene waits until one slice is enough.
     const by = W.paceStep(P, dt);
-    if (by > 0 ? W.slices === 1 : by < 0 && W.slices >= (slicing.most || 4)) setScale(P.at + by);
+    if (by > 0 ? W.slices === 1 : by < 0 && W.slices >= slicing.most) setScale(P.at + by);
+    else if (by) {
+      P.over = P.under = 0;
+      if (by > 0) P.sinceUp = 1e9; // it was not taken, so it cannot have been too much
+    }
     // The interface has a canvas of its own and stays as sharp as before.
     if (!W.handheld) return;
     const top = SCALES.length - 1,
       go = W.screenStep(
         P,
         dt,
-        W.outPr > 1.3 && P.at === 0 && W.slices >= (slicing.most || 4) && slicing.late > 0.12,
+        W.outPr > 1.45 && P.at === 0 && W.slices >= slicing.most && slicing.late > 0.12,
         W.outPr < W.fullPr && P.at === top && W.slices === 1 && P.easy > 1,
       );
     if (go < 0) {
-      W.outPr = Math.max(1.25, W.outPr * 0.8);
+      W.outPr = Math.max(1.4, W.outPr * 0.8);
       setScale(0);
     } else if (go > 0) {
       W.outPr = Math.min(W.fullPr, W.outPr * 1.25);
@@ -2616,7 +2624,7 @@ globalThis.W3 = (() => {
       if (before && now - before < 60) gaps.push(now - before);
       before = now;
       if (gaps.length >= 60) {
-        pace.page = Math.max(6, gaps.sort((a, b) => a - b)[30]);
+        pace.page = Math.max(6, gaps.sort((a, b) => a - b)[12]); // a busy moment makes gaps longer, so not the middle one
         gaps.length = 0;
       }
       held = full();
@@ -2647,8 +2655,9 @@ globalThis.W3 = (() => {
   // How many slices: judged by whether the pictures come in time, because the card's clock counts overlapping work twice.
   // C: { n, late (0 to 1, lately), calm (seconds without trouble), wait (seconds before trying fewer), since }. Returns the new n.
   W.sliceStep = (C, dt, missed) => {
-    C.late += ((missed ? 1 : 0) - C.late) * Math.min(1, dt * 4);
-    C.calm = C.late > 0.04 ? 0 : C.calm + dt;
+    // A dropped picture has a long dt of its own: it may not count twice, or a single one would cost a slice.
+    C.late += ((missed ? 1 : 0) - C.late) * Math.min(0.1, dt * 4);
+    C.calm = C.late > 0.12 ? 0 : C.calm + dt;
     C.since += dt;
     if (C.since < 0.5) return C.n;
     if (C.late > 0.12 && C.n < (C.most || 4)) {
@@ -2662,12 +2671,15 @@ globalThis.W3 = (() => {
     C.since = C.calm = C.late = 0;
     return C.n;
   };
-  const slicing = { n: W.handheld ? 4 : 2, late: 0, calm: 0, wait: 3, since: 0, tried: false };
+  const slicing = { n: 2, most: 2, late: 0, calm: 0, wait: 3, since: 0, tried: false };
   W.slicing = slicing;
   function choose(raw) {
     const missed = strained || raw > pace.page * 1.6;
     strained = false;
-    slicing.most = Math.max(4, Math.min(6, Math.floor(37 / pace.page))); // a very fast screen: more slices, as long as the world keeps 27 pictures a second
+    // The world itself, with all that walks and turns in it, keeps 27 pictures a second. What is still too much then gets fewer
+    // pixels. So 2 slices at 60 a second, 4 at 120, and 1 when an iPad saves its battery and shows only 30.
+    slicing.most = Math.max(1, Math.min(6, Math.floor(37 / pace.page)));
+    slicing.n = Math.min(slicing.n, slicing.most);
     if (raw > 0 && raw < 250) W.sliceStep(slicing, raw / 1000, missed);
     slicing.missed = missed;
   }
@@ -2757,7 +2769,9 @@ globalThis.W3 = (() => {
   function present(game, raw) {
     const eye = cut.of > 1 || cut.work ? lookNow(game) || W.view : W.view;
     pFinal.uniforms.uPulse.value *= Math.pow(0.9, Math.min(raw, 100) / 16.7);
-    show(cut.of > 1 ? Math.min(1, (cut.turn + 1) / cut.of) : 1, eye);
+    // By the clock, not by counting: a page frame that came late is further along the way.
+    const way = (performance.now() - cut.began + pace.page) / (cut.of * pace.page);
+    show(cut.turn + 1 < cut.of ? Math.min(1, W.sync || W.fixedSlices ? (cut.turn + 1) / cut.of : way) : 1, eye);
     if (W.letters) W.letters(game); // big 3D letters over the world (ui3d.js)
     if (W.overlay) W.overlay(Math.min(0.1, raw / 1000)); // [ov/shell] mist between two places (chart3d.js)
   }
@@ -2794,6 +2808,7 @@ globalThis.W3 = (() => {
     W.stats.tris = W.renderer.info.render.triangles;
     W.renderer.info.reset();
     cut.on = game;
+    cut.began = now;
     cut.of = W.slices;
     cut.done = 0;
     cut.work = post();

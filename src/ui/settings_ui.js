@@ -251,6 +251,8 @@ globalThis.SettingsUI = (() => {
     set('devOptions', false);
     set('unlockAll', false);
     set('perfBox', false);
+    TDSettings.reset('towerSize');
+    TDSettings.reset('foeSize');
     set('hoverSfx', false);
     if (typeof Ambience !== 'undefined' && Ambience.layers) {
       for (const k in Ambience.layers) Ambience.layers[k] = true;
