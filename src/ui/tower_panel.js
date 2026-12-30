@@ -1,6 +1,6 @@
 // The upgrade panel: a walnut card that opens beside the selected tower. It shows the tower alive in 3D, its rank and
 // record, its numbers (before and after the upgrade under the mouse), the tree of three branches with their masteries,
-// aim and sale. It never covers the tower or the keep. Partners for a fusion carry a label on the map.
+// aim and sale. It never covers the tower, and the keep only where the screen has no other place. Partners for a fusion carry a label on the map.
 // The tree is read from the data (TREES, NODE_PARENT, NODE_TIER, availableNodes), so a branch that does not exist is not shown.
 // Part of the IsoGame scene: these methods are added to IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
@@ -37,7 +37,7 @@ UIK.placeCard = ({ w, h, area, hard = [], soft = [], near, step = 12 }) => {
       const x = Math.min(xi, X1);
       let block = 0,
         s = 0;
-      for (const q of hard) block += over(x, y, q);
+      for (const q of hard) block += over(x, y, q) * (q.k || 1);
       for (const q of soft) s += over(x, y, q) * (q.k || 1);
       s += block * 1000 + Math.hypot(x + w / 2 - near.x, (y + h / 2 - near.y) * 0.6) * 3;
       if (s < score) {
@@ -208,7 +208,11 @@ Object.assign(IsoGame.prototype, {
         this.tp.nodes[id] = this.makeNode(id, P + i * (nw + TP.GAP), Y.tree + (NODE_TIER[id] - 2) * pitch, nw, nodeH);
     }
     // One line of explanation under the tree, then the two actions.
-    this.tpNote = txt(P + 4, treeEnd, '', 12, { color: UI.ink, wrap: W - P * 2 - 8, leading: 1 });
+    // On the smallest phones there is no room for it there: it takes the place of the tower's record while it has something to say.
+    const tight = (this.tp.tight = treeEnd + 30 > H - BH - 12);
+    this.tpNote = tight
+      ? txt(106, 36, '', 12, { color: UI.ink, wrap: W - 106 - 12, leading: 0 })
+      : txt(P + 4, treeEnd, '', 12, { color: UI.ink, wrap: W - P * 2 - 8, leading: 1 });
     const half = (W - P * 2 - 8) / 2;
     this.tpAim = this.makeButton(
       P,
@@ -442,11 +446,14 @@ Object.assign(IsoGame.prototype, {
           this.tpArt = null;
         }
         this.tpBox.setVisible(false);
+        this.dockAside(false);
+        this.camReturn();
         this.setFuseTags(null);
         return;
       }
       this.placeTowerPanel(true);
       this.tpBox.setVisible(true);
+      this.dockAside(true);
       if (this.side3D) this.side3D.on = true;
       else {
         if (this.tpArt) this.tpArt.destroy();
@@ -615,6 +622,11 @@ Object.assign(IsoGame.prototype, {
           ? 'Tap an upgrade to see what it changes.'
           : 'Point at an upgrade to see what it changes.'
         : 'Buy the first upgrade, then choose one of three paths.';
+    if (p.tight) {
+      for (const o of [this.tpLine, this.tpFacts]) o.setVisible(!node);
+      if (node) this.tpRank.setVisible(false);
+      else note = '';
+    }
     set(this.tpNote, note, ink);
     this.tpAim.setText('Aim: ' + (TARGET_LABEL[t.target || 'first'] || TARGET_LABEL.first));
     this.tpSell
@@ -675,6 +687,13 @@ Object.assign(IsoGame.prototype, {
     if (q.zone.input) q.zone.input.cursor = look === 'buy' ? 'pointer' : 'default';
   },
 
+  // On a phone on its side the panel takes the whole height, so the row of tower cards steps aside instead of lying half under it.
+  dockAside(on) {
+    if (UPRIGHT || LH >= 600 || !this.towerButtons) return;
+    this.panelGfx?.setVisible?.(!on);
+    for (const k in this.towerButtons) this.towerButtons[k].box?.setVisible(!on);
+  },
+
   // Finds the panel's place: beside the tower, off the keep, and off the road and other towers where it can.
   placeTowerPanel(jump) {
     const t = this.tp.tower,
@@ -690,15 +709,16 @@ Object.assign(IsoGame.prototype, {
       this.tpBox.setPosition((p.x = LW - p.W - 12), (p.y = HUD_H + 8));
       return;
     }
-    const near = { x: a.x, y: a.y },
-      k = a.k,
+    const k = a.k,
+      dx = jump && !fitsRoad() ? this.roomBeside(a.x, k) : 0, // the view is about to move by this much
+      near = { x: a.x + dx, y: a.y },
       body = (o, up = 78, r = 30) => {
         const s = proj(o.x, o.y);
         this.uiPoint(s.sx, s.sy, a);
-        return { x: a.x - r * k, y: a.y - up * k, w: 2 * r * k, h: (up + 18) * k };
+        return { x: a.x + dx - r * k, y: a.y - up * k, w: 2 * r * k, h: (up + 18) * k };
       };
     const L = this.path.lanes || [this.path],
-      hard = [body(t)],
+      hard = [Object.assign(body(t), { k: 50 })], // the keep gives way before the tower does
       soft = [];
     for (const lane of L) {
       const end = lane.points[lane.points.length - 1];
@@ -708,6 +728,7 @@ Object.assign(IsoGame.prototype, {
     }
     for (const o of this.towers) if (o !== t) soft.push(Object.assign(body(o), { k: 0.35 }));
     p.hard = hard;
+    if (LH < 600 && this.uiRects.dials) soft.push(Object.assign({}, this.uiRects.dials, { k: 60 }));
     for (const n of ['boons', 'boss', 'foe'])
       if (this.uiRects[n])
         soft.push(

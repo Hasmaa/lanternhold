@@ -100,6 +100,27 @@ Object.assign(IsoGame.prototype, {
     this.camGlideTo(this.keepView(p.sx, p.sy - (mid - LH / 2) / now.z, now.z), 300);
   },
 
+  // A narrow wide window (an iPad, a phone on its side): where the panel of a tower finds no place beside it, the view glides
+  // sideways until it does. x: where the tower stands now, k: the scale of the view. Returns how far the tower moves, logical px.
+  roomBeside(x, k) {
+    const need = 10 + TP.W + 14 + 30 * k; // left of the tower: edge, panel, gap, half a tower
+    const cam = this.cameras.main,
+      b = this.camBox;
+    if (!b || !cam.worldView || this.camGoal || x >= need || LW - x >= need + 200 * k) return 0;
+    const now = { x: cam.scrollX + cam.width / 2, y: cam.scrollY + cam.height / 2, z: cam.zoom / PX },
+      room = (now.x - LW / 2 / now.z - b.minX) * now.z; // up to the edge of the map
+    if (need - x > room) return 0;
+    if (!this.camBack) this.camBack = now;
+    this.camGlideTo({ x: now.x - (need - x) / now.z, y: now.y, z: now.z }, 300);
+    return need - x;
+  },
+  // The panel is closed: back to where the view was, unless a hand has moved it since.
+  camReturn() {
+    if (UPRIGHT || !this.camBack) return;
+    this.camGlideTo(this.camBack, 300);
+    this.camBack = null;
+  },
+
   // Keeps the map on screen: the view stays inside its box, and is centred on an axis where the box is smaller.
   clampView() {
     const cam = this.cameras.main,

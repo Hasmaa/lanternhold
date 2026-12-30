@@ -89,7 +89,8 @@ Object.assign(IsoGame.prototype, {
       { w, h, gap } = this.boonSize(n),
       all = UPRIGHT ? h * n + gap * (n - 1) : h,
       X = UPRIGHT ? 14 : Math.round((LW - w * n - gap * (n - 1)) / 2),
-      Y = Math.round(LH / 2 - all / 2 + 34);
+      low = LH - all - (this.boonRerolls > 0 ? 64 : 10), // the lowest place that leaves room for the button under the cards
+      Y = Math.max(UPRIGHT ? Math.min(208, low) : 0, Math.round(LH / 2 - all / 2 + 34)); // upright the title stays under the bar
     const shade = this.late(UIK.scrim(this, 'modal').setDepth(780).setInteractive()),
       head = this.late(this.add.container(0, 0).setDepth(781));
     shade.on('pointerdown', (p, lx, ly, ev) => {

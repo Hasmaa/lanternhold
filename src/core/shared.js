@@ -120,11 +120,13 @@ function hudSlots(dials = 4) {
 function computeLayout() {
   if (typeof window === 'undefined') return;
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  UPRIGHT = aspect < 0.75 && window.innerWidth < 600;
+  // A small tablet held upright gets the layout of a phone as well: in the wide one its texts and buttons were too small.
+  const coarse = typeof matchMedia === 'function' && !!matchMedia('(hover: none) and (pointer: coarse)').matches;
+  UPRIGHT = aspect < 0.75 && window.innerWidth < (coarse ? 800 : 600);
   HUD_H = UPRIGHT ? 108 : 56;
   if (UPRIGHT) {
-    // One logical px is about one point here, so a button of 46 is as large as a fingertip.
-    LW = SIDE_X = 420;
+    // One logical px is about one point here, and a little more on a tablet, so a button of 46 is as large as a fingertip.
+    LW = SIDE_X = Math.max(420, Math.round(window.innerWidth * 0.8));
     LH = Math.min(1100, Math.round(LW / aspect));
     PANEL_Y = LH - 154;
     OX = Math.round(LW / 2 - 72);

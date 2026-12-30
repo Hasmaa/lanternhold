@@ -192,6 +192,7 @@ globalThis.Shell = (() => {
     const r = document.documentElement;
     r.style.fontSize = S.u * 10 + 'px';
     r.classList.toggle('tall', LH > 700);
+    r.classList.toggle('squat', LH > 700 && LH < 920 && !UPRIGHT); // nearly square
     r.classList.toggle('slim', LW < 930);
     r.classList.toggle('low', LH < 500); // a phone on its side
     r.classList.toggle('up', UPRIGHT);

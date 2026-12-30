@@ -62,7 +62,8 @@ globalThis.ChartUI = (() => {
   }
   const inset = () => {
     const r = card && card.getBoundingClientRect(),
-      tall = document.documentElement.classList.contains('tall');
+      { classList: C } = document.documentElement,
+      tall = C.contains('tall') && !C.contains('squat');
     return !r
       ? { right: 0, bottom: 0 }
       : tall
