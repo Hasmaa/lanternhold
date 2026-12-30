@@ -8,6 +8,7 @@ const BLOCK_WORDS = [
   [/rock|stone|boulder|cliff/, 'Rocks'],
   [/forest|tree|pine/, 'Trees'],
 ];
+UIK.lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 UIK.blockWord = (b) => {
   const k = String((b && (b.kind || b.type)) || b || '').toLowerCase();
   for (const [re, w] of BLOCK_WORDS) if (re.test(k)) return w + ' in the way';
@@ -151,6 +152,7 @@ Object.assign(IsoGame.prototype, {
     this.refreshPanel();
   },
   disarmBuild() {
+    this.placeAt = null;
     if (!this.building) return;
     this.building = false;
     this.tileKey = '';
@@ -178,7 +180,7 @@ Object.assign(IsoGame.prototype, {
   },
 
   // What stands on a tile and what a click would do: { act, ok, text, more }.
-  // act: 'build' | 'tower' | 'ruin' | 'none'.
+  // act: 'build' | 'tower' | 'ruin' | 'ground' (special ground, nothing in hand) | 'none'.
   tileInfo(c, r) {
     const key = c + ',' + r,
       tower = this.towerAt(c, r);
@@ -206,7 +208,7 @@ Object.assign(IsoGame.prototype, {
         more: !level
           ? `${def.text(def.v[0])}\n${sure ? 'Click again to repair for' : 'Repair:'} ${price}`
           : level === 1
-            ? `${has}\n${sure ? 'Click again to improve for' : 'Improve:'} ${price}\n${def.text(def.v[1])}`
+            ? `${has}\n${sure ? 'Click again to improve for' : 'Improve:'} ${price}\nThen: ${def.text(def.v[1])}`
             : has,
       };
     }
@@ -214,12 +216,17 @@ Object.assign(IsoGame.prototype, {
       road = this.path.cells.has(key);
     if (road) return { act: 'none', ok: false, text: 'Foes walk here', more: 'Build beside the road' };
     if (!this.canPlace(c, r)) return { act: 'none', ok: false, text: 'Blocked', more: UIK.blockWord(BLOCKS[key]) };
-    if (!this.building) return { act: 'none', ok: true, text: '', more: '' };
+    const ground = this.groundAt(c, r);
+    if (!this.building)
+      return ground
+        ? { act: 'ground', ok: true, text: ground.def.name, more: this.groundText(ground) }
+        : { act: 'none', ok: true, text: '', more: '' };
     const def = TOWERS[this.selected],
       lack = def.cost - this.gold,
       reach = this.reachAt(c, r),
       cover = UIK.roadCover(lanes, c + 0.5, r + 0.5, reach),
-      links = this.beaconLinks(c + 0.5, r + 0.5, this.selected, reach);
+      links = this.beaconLinks(c + 0.5, r + 0.5, this.selected, reach),
+      mates = this.partnersAt({ key: this.selected, def }, c + 0.5, r + 0.5, reach);
     const near = this.towers
       .filter((t) => Math.abs(t.c - c) + Math.abs(t.r - r) === 1 && !t.fused && t.key !== this.selected)
       .map((t) => typeof mergeDef === 'function' && mergeDef(this.selected, t.key))
@@ -229,27 +236,35 @@ Object.assign(IsoGame.prototype, {
       ok: lack <= 0,
       reach,
       cover,
-      links,
+      links: links.concat(this.partnerLinks(mates, c + 0.5, r + 0.5)),
       text:
         lack > 0
           ? `${lack} more gold needed`
           : this.selected === 'beacon'
             ? links.length
-              ? `Lifts ${links.length} tower${links.length > 1 ? 's' : ''}`
+              ? `Helps ${links.length} tower${links.length > 1 ? 's' : ''}`
               : 'No tower in reach yet'
             : cover < 0.1
               ? 'No road in reach'
               : `Covers ${cover.toFixed(1)} tiles of road`,
+      mates,
       more: [
-        links.length && this.selected !== 'beacon'
-          ? links.length > 1
-            ? `Lifted by ${links.length} beacons`
-            : 'Lifted by a beacon'
-          : '',
-        near.length ? `Could fuse into ${near[0].name}` : '',
+        [
+          links.length && this.selected !== 'beacon'
+            ? links.length > 1
+              ? `Helped by ${links.length} Beacons`
+              : 'Helped by a Beacon'
+            : '',
+          near.length ? `Could fuse into ${near[0].name}` : '',
+        ]
+          .filter(Boolean)
+          .join('  ·  '),
+        ground ? `${ground.def.name}: ${UIK.lower(this.groundText(ground, this.selected))}` : '',
+        ...this.giftsHere(this.selected, c, r),
+        ...this.partnerText(mates),
       ]
         .filter(Boolean)
-        .join('  ·  '),
+        .join('\n'),
     };
   },
   // How far the tower in hand would reach from this tile, with the boons and what the beacons there would lend it.
@@ -291,6 +306,8 @@ Object.assign(IsoGame.prototype, {
         this.ruins.map((o) => o.level).join(''),
         this.ruinOffer && this.time.now < this.ruinOffer.until ? 'sure' : '',
         this.weather.name,
+        this.wave,
+        this.waveActive,
         this.boons ? this.boons.length : 0,
       ].join();
     if (key !== this.tileKey) {
@@ -304,7 +321,12 @@ Object.assign(IsoGame.prototype, {
   showTileLabel(i) {
     const L = this.tileLabel,
       on = !!(i && i.text),
-      key = on ? i.text + '|' + i.more + '|' + i.ok : '';
+      more = !on
+        ? ''
+        : this.placeAt && i.act === 'build' && i.ok
+          ? [i.more, 'Tap again to build'].filter(Boolean).join('\n')
+          : handWords(i.more),
+      key = on ? i.text + '|' + more + '|' + i.ok : '';
     if (!on) {
       if (L && L.box.visible) L.box.setVisible(false);
       return;
@@ -324,9 +346,9 @@ Object.assign(IsoGame.prototype, {
     if (T.key !== key) {
       T.key = key;
       T.a.setText(i.text).setColor(i.ok ? UI.ink : UI.bad);
-      T.b.setText(i.more).setVisible(!!i.more);
-      T.w = Math.ceil((Math.max(Number(T.a.width) || 0, i.more ? Number(T.b.width) || 0 : 0) + 22) / 16) * 16;
-      T.h = i.more ? 42 + 16 * (i.more.split('\n').length - 1) : 26;
+      T.b.setText(more).setVisible(!!more);
+      T.w = Math.ceil((Math.max(Number(T.a.width) || 0, more ? Number(T.b.width) || 0 : 0) + 22) / 16) * 16;
+      T.h = more ? 42 + 16 * (more.split('\n').length - 1) : 26;
       T.back.setTexture(UIK.woodKey(this, T.w, T.h, 9, { rivets: false })).setPosition(-UIK.PAD, -UIK.PAD);
       T.a.setPosition(11, 5);
       T.b.setPosition(11, 22);
@@ -397,6 +419,8 @@ Object.assign(IsoGame.prototype, {
   // this.place3D, and ui3d.js lays it on the real ground: rings, tile frames and a hologram of the tower to be built.
   drawPlacementPreview() {
     this.stepRuinTags();
+    this.stepEdgeMarks?.();
+    if (this.placeAt && !this.building) this.placeAt = this.hover = null;
     const ug = this.uiGfx.clear();
     const OK = STYLE.ui.valid,
       BAD = STYLE.ui.invalid,
@@ -414,7 +438,9 @@ Object.assign(IsoGame.prototype, {
     }
     let info = null,
       road = sel ? { x: sel.x, y: sel.y, r: sel.eff.range, color: sel.def.color } : null,
-      links = sel ? this.beaconLinks(sel.x, sel.y, sel.key, sel.eff.reach || sel.eff.range) : null;
+      links = sel
+        ? this.beaconLinks(sel.x, sel.y, sel.key, sel.eff.reach || sel.eff.range).concat(this.matesOf(sel).links)
+        : null;
     if (
       this.hover &&
       !this.over &&
@@ -457,7 +483,8 @@ Object.assign(IsoGame.prototype, {
             links = this.towers.filter((t) => this.nearRuin(o, t)).map((t) => ({ x0: o.x, y0: o.y, x1: t.x, y1: t.y }));
           }
           this.drawTileMark(ug, c, r, info.ok ? UI.gold : BAD, '');
-        } else if ((this.building || this.keyTile) && info.act !== 'ruin')
+        } else if (info.act === 'ground') this.drawTileMark(ug, c, r, this.groundAt(c, r).def.color, '');
+        else if ((this.building || this.keyTile) && info.act !== 'ruin')
           this.drawTileMark(ug, c, r, info.ok ? UI.gold : BAD, info.ok ? '' : 'cross');
         else if (info.act !== 'ruin') info = null; // nothing in hand: the ground stays quiet
       }
@@ -470,7 +497,7 @@ Object.assign(IsoGame.prototype, {
       for (const l of links) {
         const a = proj(l.x0, l.y0),
           b = proj(l.x1, l.y1);
-        ug.lineStyle(4, 0xffd97a, 0.3)
+        ug.lineStyle(4, l.color || 0xffd97a, 0.3)
           .lineBetween(a.sx, a.sy - 8, b.sx, b.sy - 8)
           .lineStyle(1.6, 0xfff0c0, 0.95)
           .lineBetween(a.sx, a.sy - 8, b.sx, b.sy - 8);

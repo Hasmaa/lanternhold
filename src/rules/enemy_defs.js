@@ -117,7 +117,7 @@ globalThis.AFFIXES = {
   stout: {
     name: 'Stout',
     color: 0xd08a5a,
-    text: 'Has 80% more health, and is a little slower.',
+    text: 'Has 80% more health, but walks a little slower.',
     speed: 0.92,
     hp: 1.8,
     reward: 1.7,
@@ -125,7 +125,7 @@ globalThis.AFFIXES = {
   warded: {
     name: 'Warded',
     color: 0x9fd0ff,
-    text: 'Elements do 45% less to it. Arrows and shot hit in full.',
+    text: 'Fire, frost, lightning and thorns do 45% less to it. Arrows and shells do full damage.',
     hp: 1.1,
     speed: 1,
     elemental: 0.55,
@@ -144,7 +144,7 @@ globalThis.AFFIXES = {
   volatile: {
     name: 'Volatile',
     color: 0xff8a5a,
-    text: 'Bursts when it dies: towers right beside it fall silent.',
+    text: 'Bursts when it dies. Towers right beside it cannot fire for 2.5 s.',
     hp: 1.1,
     speed: 1,
     burst: { r: 1.7, ms: 2500 },
@@ -171,20 +171,21 @@ globalThis.ENEMY_NAMES = {
 };
 // What each enemy is about, for previews and first-sighting cards.
 globalThis.ENEMY_TRAITS = {
-  grunt: 'Foot soldier. No tricks.',
-  runner: 'Fast and fragile. Leaks if the road is not covered.',
-  tank: 'Armoured: arrows and shot do 40% less. Leaks cost 2 lives.',
-  shield: 'Its shield halves physical hits until it breaks.',
-  swarm: 'Come in packs of five. Use splash and chain damage.',
-  healer: 'Heals the nearest ally every 2.5 s.',
+  grunt: 'An ordinary foot soldier.',
+  runner: 'Fast, with little health.',
+  tank: 'Armoured: arrows and shells do 40% less. It costs 2 lives if it gets through.',
+  shield: 'Its shield halves the damage of arrows and shells until it breaks.',
+  swarm: 'They come in packs of five. Hit several at once.',
+  healer: 'Heals the nearest other foe every 2.5 s.',
   flyer: 'Flies along the road and cuts the corners. Cannon and Thorn cannot reach it.',
   digger: 'Goes underground, where nothing can hit it. A chilled Burrower cannot dig.',
   splitter: 'Bursts into three slimelets, or just one if fire finishes it.',
-  slimelet: 'What is left of a Tar Slime. Small, quick and sticky.',
+  slimelet: 'What is left of a Tar Slime. Small and quick.',
   herald: 'Foes near its banner walk faster and take 25% less damage. Bring the banner down first.',
-  sapper: 'Hexes the nearest tower into silence for 4 s. Kill it from afar, or stun it mid-throw.',
-  wraith: 'Cannot be aimed at until a Frost, Fire or Beacon tower is near. Chilled or burning, it stays in sight.',
-  boss: 'Armoured, and shrugs off half of every slow. Leaks cost 5 lives.',
+  sapper: 'Silences the nearest tower: it cannot fire for 4 s. Kill the Sapper from far away, or stun it as it throws.',
+  wraith:
+    'Towers cannot aim at it until a Frost, Fire or Beacon tower is close. While chilled or burning, it stays visible.',
+  boss: 'Armoured, and slows are only half as strong on it. It costs 5 lives if it gets through.',
 };
 // The towers that answer each foe best, strongest answer first (the wave preview and the test player read it).
 globalThis.ENEMY_ANSWERS = {

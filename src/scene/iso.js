@@ -30,6 +30,7 @@ class IsoGame extends Phaser.Scene {
     this.path = layout.path;
     BLOCKS = layout.blocks;
     RUINS = layout.ruins;
+    GROUNDS = layout.grounds || new Map();
     this.owned = new Set();
     for (let r = OFF_R; r < OFF_R + 10; r++) for (let c = OFF_C; c < OFF_C + 14; c++) this.owned.add(c + ',' + r);
     this.cleared = 0; // wild tiles cleared for towers since the start
@@ -59,7 +60,7 @@ class IsoGame extends Phaser.Scene {
     const autoplayPage = typeof location !== 'undefined' && /autoplay/.test(location.search);
     this.loadEnemySprites();
     this.seasonBase = autoplayPage ? Math.floor(Math.random() * 4) : 0;
-    this.setSeason(this.wave);
+    this.setSeason(this.wave || globalThis.Run?.resume?.wave || 0); // a run that goes on opens in its own season
     this.drawBackdrop();
     this.mapObjs = [];
     this.redrawMap();
@@ -128,6 +129,7 @@ class IsoGame extends Phaser.Scene {
     this.initShell?.(); // [ws/ux-shell-onboarding] shell.js
     this.initWaveUI?.(); // [ws/ux-shell-onboarding] wave_ui.js
     this.initCoach?.(); // [ws/ux-shell-onboarding] coach.js
+    this.initFeel?.(); // src/scene/feel.js: small answers to what just happened
     if (typeof TDSettings !== 'undefined') {
       // settings changes reach the scene as td:settings
       const off = TDSettings.onChange((key, value) => this.events.emit('td:settings', { key, value }));
@@ -143,7 +145,7 @@ class IsoGame extends Phaser.Scene {
       });
     });
     this.input.keyboard.on('keydown-SPACE', () => {
-      if (!this.uiBusy() && !(performance.now() < this.talkedTill)) this.startWave();
+      if (!this.uiBusy() && !(performance.now() < this.talkedTill)) (this.askWave || this.startWave).call(this);
     }); // a press too many in a story does not call the wave
     this.input.keyboard.on('keydown-R', () => {
       if (this.over) this.scene.restart();
@@ -212,6 +214,7 @@ class IsoGame extends Phaser.Scene {
     this.stepFx(delta);
     this.drawAll(this.gameTime / 1000);
     this.flushUI();
+    if (this.uiCam) this.syncCameras(); // last: what the HUD has just made would be drawn by both cameras for one frame
   }
 
   // Keeps text and the HUD on the sharp camera and everything else on the map's. An object is looked at when it joins the
@@ -235,7 +238,6 @@ class IsoGame extends Phaser.Scene {
   // Draws one frame. Every call is a method owned by one module; change the bodies, keep the order.
   drawAll(time) {
     if (!W3.on && typeof WorldFX !== 'undefined') WorldFX.frame(this);
-    if (this.uiCam) this.syncCameras();
     if (W3.on) {
       this.drawWorld3DOverlay(time);
       return;

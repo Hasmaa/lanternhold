@@ -3,7 +3,7 @@
 // into a 240x240 canvas (120x120 logical px, base centre at (60,102)); TowerArt draws the animated parts on top.
 // Nothing runs in the sims: the bake only starts in a browser (window and document exist).
 const TowerRender = (() => {
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js';
+  const THREE_URL = '../../vendor/three/three.module.js';
   const TYPES = ['archer', 'cannon', 'frost', 'fire', 'lightning'];
   const NODE_IDS = ['R', 'A2', 'A3', 'B2', 'B3'];
   // Every upgrade state the tree allows: base, R, R+A2, R+A2+A3, R+B2, R+B2+B3.

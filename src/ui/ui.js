@@ -24,14 +24,32 @@ globalThis.UIK = (() => {
   function bake(scene, key, w, h, paint, res = PX) {
     if (scene.textures.exists(key) || !canBake()) return key;
     const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * res));
-    c.height = Math.max(1, Math.round(h * res));
-    const x = c.getContext('2d', { willReadFrequently: true }); // Phaser reads every new texture back: slow from the GPU
-    x.scale(res, res);
-    x.lineJoin = x.lineCap = 'round';
-    paint(x, w, h);
-    scene.textures.addImage(key, c); // addCanvas would read the whole picture back first
+    const draw = () => {
+      c.width = Math.max(1, Math.round(w * res));
+      c.height = Math.max(1, Math.round(h * res));
+      const x = c.getContext('2d', { willReadFrequently: true }); // Phaser reads every new texture back: slow from the GPU
+      x.scale(res, res);
+      x.lineJoin = x.lineCap = 'round';
+      paint(x, w, h);
+      return c;
+    };
+    const to = scene.textures.addImage(key, draw()); // addCanvas would read the whole picture back first
+    lend(to && to.source && to.source[0], draw);
     return key;
+  }
+  // The graphics card has its own copy of a painted picture, so the canvas gives its memory back (some 40 MB on an iPad). Phaser
+  // asks for the picture once more only after the card lost everything: then it is painted again.
+  function lend(source, draw) {
+    const t = source && source.glTexture,
+      c = source && source.image;
+    if (!t || !c || t.pixels !== c || !t.createResource) return;
+    const empty = () => (c.width = c.height = 1);
+    t.createResource = function () {
+      draw();
+      Object.getPrototypeOf(this).createResource.call(this);
+      empty();
+    };
+    empty();
   }
   function rr(x, l, t, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -1068,16 +1086,12 @@ globalThis.UIK = (() => {
   };
 })();
 
-// Short effect lines for the weather chip, where the full text does not fit.
-const WEATHER_SHORT = {
-  Clear: 'No effect',
-  Rain: 'Fire −35%, zap +25%',
-  Fog: 'Tower range −25%',
-  Windy: 'Foes +15%, physical −15%',
-  Storm: 'Zap +40%, fire rate −10%',
-  Snow: 'Slows +40%, foes −10%',
-  Heatwave: 'Fire +30%, foes +10%',
-};
+// Cuts a name at the space that leaves its two lines most alike. ['The Tidemother\'s', 'Daughter']
+const longest = (lines) => Math.max(...lines.map((s) => s.length));
+const twoLines = (s) =>
+  [...s]
+    .flatMap((ch, i) => (ch === ' ' ? [[s.slice(0, i), s.slice(i + 1)]] : []))
+    .sort((a, b) => longest(a) - longest(b))[0] || [s];
 
 Object.assign(IsoGame.prototype, {
   // ---------- HUD / panel / overlay ----------
@@ -1277,7 +1291,9 @@ Object.assign(IsoGame.prototype, {
           ease: 'Cubic.easeOut',
         });
     }
-    this.time.delayedCall(Math.max(error ? 1500 : 1000, /again/.test(text) ? 2400 : 0), () => this.dismissToast(t));
+    this.time.delayedCall(Math.max(error ? 1500 : 1000, /again|uses up/i.test(text) ? 2400 : 0), () =>
+      this.dismissToast(t),
+    );
   },
 
   dismissToast(t) {
@@ -1341,7 +1357,13 @@ Object.assign(IsoGame.prototype, {
       y = midY(428),
       box = this.add.container(0, 0).setDepth(721),
       hold = o.hold || 1900,
-      k = o.k || 0.86;
+      lines = UPRIGHT && text.length > 17 ? twoLines(text) : [text], // upright a long name takes two lines, so its letters stay large
+      two = lines.length > 1,
+      k = Math.min(
+        o.k || 0.86,
+        UPRIGHT ? Math.min(0.7, (LW - 24) / Math.min(620, 45 * longest(lines) * (two ? 0.8 : 1))) : 1,
+      ),
+      side = UPRIGHT ? 0 : 60; // the words make room for the boss; upright he stands over them
     const W = 700,
       back = this.add
         .image(
@@ -1371,28 +1393,38 @@ Object.assign(IsoGame.prototype, {
       back.setVisible(false);
       UI3.shade = back;
     } // drawn with the letters, under them (W.letters)
-    if (sub)
-      box.add(
-        UIK.text(this, cx + (o.foe ? 60 : 0), y + 55, sub, 16, {
-          bold: true,
-          color: o.color || UI.ink,
-          origin: 0.5,
-        }).setShadow(0, 2, 'rgba(20,8,0,0.95)', 6 * PX),
-      );
+    if (sub) {
+      const line = UIK.text(this, cx, y + 55, sub, 16, {
+        bold: true,
+        wrap: UPRIGHT ? LW - 40 : 0,
+        align: 'center',
+        color: o.color || UI.ink,
+        origin: 0.5,
+      }).setShadow(0, 2, 'rgba(20,8,0,0.95)', 6 * PX);
+      if (o.foe && side) line.setX(Math.round(Math.max(cx + side, cx - 136 + (Number(line.width) || 0) / 2))); // a long line starts beside the boss
+      box.add(line);
+    }
     this.banner = box;
+    box.foe = !!o.foe;
     this.layoutToasts();
     this.enter(box, 0, 260);
     const foe = o.foe ? UI3.cells.foe : null;
     if (foe) {
       if (!this.foe3D) this.foe3D = UI3.image(this, 'foe', 0, 0).setDepth(723);
-      Object.assign(foe, { on: true, ready: false, then: null, manual: true, t: 0 });
-      this.foe3D.setPosition(cx - 206, y + 12).setAlpha(0);
+      Object.assign(foe, { on: true, ready: false, then: null, manual: true, t: 0, boss: o.foe });
+      const fx = UPRIGHT ? cx : cx - 206;
+      this.foe3D.setPosition(fx, UPRIGHT ? y - (two ? 142 : 118) : y + 12).setAlpha(0);
       UI3.when('foe', () => {
-        this.foe3D.setX(cx - 236);
-        this.tweens.add({ targets: this.foe3D, alpha: 1, x: cx - 206, duration: 320, ease: 'Cubic.easeOut' });
+        this.foe3D.setX(fx - 30);
+        this.tweens.add({ targets: this.foe3D, alpha: 1, x: fx, duration: 320, ease: 'Cubic.easeOut' });
       });
     }
-    this.wordUp(text, o.look || 'gold', { x: cx + (foe ? 60 : 0), y, k: foe ? 0.72 : k, emblem: o.emblem });
+    this.wordUp(lines.join('\n'), o.look || 'gold', {
+      x: cx + (foe ? side : 0),
+      y: two ? y - 14 : y,
+      k: foe ? Math.min(0.72, k) : k,
+      emblem: o.emblem,
+    });
     this.bannerTimer = this.time.delayedCall(hold, () => this.hideBanner());
   },
 
@@ -1400,14 +1432,20 @@ Object.assign(IsoGame.prototype, {
     const box = this.banner;
     if (!box) return;
     this.banner = null;
+    this.bannerOff = this.time.now + (now ? 0 : 280); // its letters are still going
     if (this.bannerTimer) this.bannerTimer.remove(false);
     this.layoutToasts();
     if (now) {
       box.destroy();
-      if (this.foe3D) {
-        this.foe3D.setAlpha(0);
-        UI3.cells.foe.on = false;
-      }
+      for (const [o, cell] of [
+        [this.word3D, 'word'],
+        [this.foe3D, 'foe'],
+      ])
+        if (o) {
+          this.tweens.killTweensOf(o);
+          o.setAlpha(0);
+          Object.assign(UI3.cells[cell], { on: false, then: null }); // nor may it come up when its picture is ready
+        }
       return;
     }
     const word = this.word3D,

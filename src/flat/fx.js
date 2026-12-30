@@ -108,7 +108,7 @@ Object.assign(IsoGame.prototype, {
         this.addShock(p.sx, p.sy - 4, 0xfff0b0, 56, 480);
       }
     });
-    this.listen('td:waveClear', (ev) => this.waveClearFx(ev));
+    this.listen('td:waveClear', (ev) => ev.called || this.waveClearFx(ev));
   },
 
   // Each tower's muzzle effect and its projectiles (td:shot). Lightning draws its arcs in chain() via zapFx.
@@ -251,6 +251,7 @@ Object.assign(IsoGame.prototype, {
         c.t += delta;
         if (c.t >= c.dur && !c.done) {
           c.done = true;
+          this.coinHome?.();
           this.burst(target.x, target.y, 0xffd34d, 3, 1.2);
         }
         return c.t < c.dur;
@@ -388,6 +389,7 @@ Object.assign(IsoGame.prototype, {
   // (two in a crowd), a new one waits a moment for the last, and in a crowd they are smaller and gone in half the time.
   // All of it on the wall clock, so triple speed does not bring triple the words.
   reactionWord(x, y, text, color, kind) {
+    if (this.banner && this.banner.foe) return; // a boss is being introduced: nothing is written over his picture
     const now = this.time ? Number(this.time.now) || 0 : 0,
       told = this.wordsTold || (this.wordsTold = {}),
       n = told[kind] || 0;
@@ -597,11 +599,13 @@ Object.assign(IsoGame.prototype, {
   // World position of the gold counter (a fixed screen point, converted through the main camera).
   coinTarget() {
     const cam = this.cameras && this.cameras.main;
-    return cam ? cam.getWorldPoint(64, 28) : { x: 64, y: 28 };
+    if (!cam) return { x: 64, y: 28 };
+    const c = this.hudIcons && this.hudIcons.coin; // the coin on the board, where the HUD put it
+    return c ? cam.getWorldPoint(c.x * PX, c.y * PX) : cam.getWorldPoint(64, 28);
   },
 
   // Gold coins that pop out of a dead enemy, arc to the gold counter and add a small sparkle on arrival.
-  spawnCoins(sx, sy, reward) {
+  spawnCoins(sx, sy, reward, up = 1) {
     if (!this.coins) this.coins = [];
     const n = Math.max(3, Math.min(7, Math.round(reward / 3)));
     for (let i = 0; i < n; i++) {
@@ -610,7 +614,7 @@ Object.assign(IsoGame.prototype, {
         y0: sy + (Math.random() - 0.5) * 6,
         t: -(i * 45 + Math.random() * 60),
         dur: 460 + Math.random() * 160,
-        arc: 22 + Math.random() * 22,
+        arc: up * (22 + Math.random() * 22),
         spin: Math.random() * 6.28,
         done: false,
       });

@@ -193,6 +193,10 @@ globalThis.Shell = (() => {
     r.style.fontSize = S.u * 10 + 'px';
     r.classList.toggle('tall', LH > 700);
     r.classList.toggle('slim', LW < 930);
+    r.classList.toggle('low', LH < 500); // a phone on its side
+    r.classList.toggle('up', UPRIGHT);
+    r.classList.toggle('touch', byFinger());
+    r.classList.toggle('nokeys', noKeys());
     for (const s of stack) s.fit && s.fit(s);
   };
   S.at = (x, y, up = 0) => {
@@ -424,7 +428,14 @@ globalThis.Shell = (() => {
       S.cue('hover');
     }
   }
+  // The first key on a touch screen: there is a keyboard after all, so the keys get their names.
+  function firstKey(e) {
+    if (keysSeen || !e.isTrusted || !e.key || e.key === 'Unidentified') return;
+    keysSeen = true;
+    if (byFinger() && !UPRIGHT) setTimeout(namesOfKeys, 0); // boot.js
+  }
   function keydown(e) {
+    firstKey(e);
     const s = S.top();
     if (!s || e.metaKey || e.altKey) return;
     if (e.key !== 'F5' && e.key !== 'F11' && e.key !== 'F12') e.stopPropagation(); // the game below does not hear it
@@ -479,12 +490,18 @@ globalThis.Shell = (() => {
     veil.style.opacity = k;
     return new Promise((ok) => setTimeout(ok, ms));
   };
-  // The next scene has been started behind the mist: open it once that scene has really been drawn.
+  // The next scene has been started behind the mist: open it once that scene has really been drawn, and its island stands
+  // there with the plants and colours of its own season. That takes a moment; after two seconds it opens in any case.
   S.arrive = (ms = 1100) => {
     let n = 0;
+    const t0 = performance.now(),
+      turn = W3.on && W3.shown ? W3.turn : null;
+    if (turn) turn.unseen = true;
     const f = () => {
-      if (++n < 6) requestAnimationFrame(f);
-      else S.mist(0, ms);
+      const wait = turn && (W3.busy() || turn.stage === 'wait' || turn.next !== null) && performance.now() - t0 < 2000;
+      if (++n < 6 || wait) return requestAnimationFrame(f);
+      if (turn) turn.unseen = false;
+      S.mist(0, ms);
     };
     requestAnimationFrame(f);
   };
@@ -504,7 +521,12 @@ globalThis.Shell = (() => {
         c.width = w;
         c.height = h;
         f(c.getContext('2d'), dice(77));
-        document.documentElement.style.setProperty(name, `url(${c.toDataURL('image/webp', 0.9)})`);
+        // Packed beside the page's own work, which goes on meanwhile.
+        c.toBlob(
+          (b) => b && document.documentElement.style.setProperty(name, `url(${URL.createObjectURL(b)})`),
+          'image/webp',
+          0.9,
+        );
       };
     put('--grain', 720, 480, (x, R) => {
       for (let y = 0, i = 0; y < 480; i++, y += 3 + R() * 8) {

@@ -114,6 +114,7 @@ globalThis.StoryUI = (() => {
     const keyup = () => up();
     document.addEventListener('keyup', keyup, true);
     addEventListener('pointerup', up);
+    went = performance.now() + 400; // a press in the first half second was meant for the island
     Shell.open('talk', {
       title: 'Story',
       focus: null,
@@ -196,26 +197,53 @@ globalThis.StoryUI = (() => {
   const queue = [];
   let now = null,
     box = null;
-  function bubble(l) {
+  // brief: small talk about this very moment. It is not kept waiting for long, and its time runs on while it is hidden.
+  function bubble(l, brief) {
     if (!Shell.on || !l || !l.text) return;
+    l = { ...l, brief: !!brief, at: performance.now() };
     if (queue.length > 5) queue.splice(0, queue.length - 5);
     queue.push(l);
     if (!stop) stop = Shell.each(step);
   }
   let stop = null;
+  // Where the bubble's foot stands, in logical px: above the dock, and clear of the gift medals and the hint line there.
+  function footOf(g) {
+    const R = g.uiRects || {},
+      dock = R.dock || { y: PANEL_Y },
+      // on an upright phone it stands above the wave button and the abilities: both are needed in the middle of a wave
+      low = UPRIGHT ? [dock, R.start, R.dials] : [dock],
+      B = g.panelBack;
+    if (R.boons && R.boons.w && now.left) low.push(R.boons);
+    if (B && B.visible && now.left && B.x + UIK.PAD < 322) low.push({ y: B.y + UIK.PAD });
+    return Math.min(...low.filter(Boolean).map((q) => q.y));
+  }
+  function stand(g) {
+    const y = (LH - footOf(g)) / 10 + 1.2;
+    if (now.y !== y) box.style.bottom = (now.y = y) + 'rem';
+  }
   function step(dt) {
     const g = Shell.game;
     if (!g) {
       clear();
       return;
     }
-    const quiet = !!Shell.top() || g.paused || !!g.boonOpen || !!g.banner;
+    const quiet =
+      !!Shell.top() ||
+      g.paused ||
+      !!g.boonOpen ||
+      g.time.now < g.giftFlies ||
+      !!g.banner ||
+      g.time.now < g.bannerOff ||
+      !!(g.foeCard && g.foeCard.box.visible) || // one text at a time
+      (UPRIGHT && !!(g.uiRects && g.uiRects.tower)); // the sheet needs the place
     if (box) {
       box.classList.toggle('hush', quiet);
       const T = g.uiRects && g.uiRects.tower;
-      box.classList.toggle('r', !!(T && T.w && T.x < LW / 2));
+      box.classList.toggle('r', !(now.left = !(T && T.w && T.x < LW / 2)));
+      stand(g);
     }
-    /* it changes sides when a tower's panel opens over it */ if (quiet) return;
+    /* it changes sides when a tower's panel opens over it */
+    if (quiet && !(now && now.brief)) return;
     if (now) {
       now.t -= dt;
       const c = can3D() && UI3.cells.bustS;
@@ -230,9 +258,11 @@ globalThis.StoryUI = (() => {
       return;
     }
     if (g.coach && g.coach.el) {
-      if (queue.length > 1) queue.splice(0, queue.length - 1);
+      while (queue.length > 1 && queue[0].brief) queue.shift(); // small talk is dropped, the story waits
       return;
     } // a lesson is being taught, and it uses the same small portrait
+    const born = performance.now() - 4500;
+    while (queue.length && queue[0].brief && queue[0].at < born) queue.shift();
     const l = queue.shift();
     if (!l) {
       if (stop) {
@@ -245,21 +275,16 @@ globalThis.StoryUI = (() => {
       all = Math.max(2.6, 1.4 + l.text.length * 0.058),
       who = SagaLink.who(l.who),
       cv = h('canvas');
-    now = { t: all, all, speak };
-    const R = g.uiRects || {},
-      dock = R.dock || { y: PANEL_Y },
-      tower = R.tower,
-      left = !(tower && tower.x < LW / 2);
+    const tower = g.uiRects && g.uiRects.tower,
+      left = !(tower && tower.w && tower.x < LW / 2);
+    now = { t: all, all, speak, left, brief: l.brief };
     box = h(
       'div.bubble.paper',
-      {
-        cls: left ? '' : 'r',
-        role: 'status',
-        style: { bottom: (LH - dock.y) / 10 + 1.2 + 'rem', '--who': css(who.color) },
-      },
+      { cls: left ? '' : 'r', role: 'status', style: { '--who': css(who.color) } },
       h('span.pic', null, cv),
       h('span.tx', null, h('b', null, l.name || who.name), l.text),
     );
+    stand(g);
     Shell.root.append(box);
     if (can3D()) {
       Object.assign(UI3.cells.bustS, {
@@ -283,7 +308,14 @@ globalThis.StoryUI = (() => {
       stop = null;
     }
   }
-  return { play, bubble, clear, moodOf, busy: () => !!now || queue.length > 0 };
+  return {
+    play,
+    bubble,
+    clear,
+    moodOf,
+    busy: () => !!now || queue.length > 0,
+    telling: () => [now, ...queue].some((l) => l && !l.brief),
+  };
 })();
 
 Object.assign(IsoGame.prototype, {
@@ -293,14 +325,18 @@ Object.assign(IsoGame.prototype, {
     this.listen('td:story', (s) => {
       if (!s || !s.lines) return;
       if (s.kind !== 'scene') {
-        s.lines.forEach((l) => StoryUI.bubble(l));
+        s.lines.forEach((l) => StoryUI.bubble(l, s.kind === 'bark'));
         return;
       }
       if (!this.time || !this.time.delayedCall || !Shell.on || TDSettings.get('storyScenes') === false) return;
       // A scene that opens a run waits until the island has been seen for a moment.
       this.scenes++;
+      const asked = this.time.now;
       const go = () => {
-        if (document.documentElement.classList.contains('misty')) {
+        // the big letters of a won wave are read first
+        const letters = this.banner && this.time.now - asked < 6000;
+        const talk = StoryUI.telling() && this.time.now - asked < 9000; // nor is somebody cut off in the corner
+        if (letters || talk || document.documentElement.classList.contains('misty')) {
           this.time.delayedCall(150, go);
           return;
         }
@@ -308,7 +344,9 @@ Object.assign(IsoGame.prototype, {
           this.scenes--;
         });
       };
-      this.time.delayedCall(Math.max(60, 1500 - (this.time.now - born)), go);
+      // and one that follows a gift waits until the gift has flown to its place
+      const since = this.time.now - Math.max(born, this.giftAt || -1e9);
+      this.time.delayedCall(Math.max(60, 1500 - since), go);
     });
     this.events.once('shutdown', () => StoryUI.clear());
   },

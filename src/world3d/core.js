@@ -14,7 +14,7 @@
 'use strict';
 
 globalThis.W3 = (() => {
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js';
+  const THREE_URL = '../../vendor/three/three.module.js'; // from this file's own place, as import() reads it
   const U = 24 * Math.SQRT2; // world units per tile
   const COLS = 22,
     ROWS = 16; // same as MAP_C, MAP_R
@@ -203,6 +203,7 @@ globalThis.W3 = (() => {
           if (BLOCKS[k] !== 'water') fill(a, c, r, -0.12);
         });
         each(RUINS.keys(), (c, r) => fill(a, c, r, -0.1));
+        each(GROUNDS.keys(), (c, r) => fill(a, c, r, 0.02));
         for (const t of game.towers) fill(a, Math.floor(t.x), Math.floor(t.y), -0.02);
       },
     };
@@ -267,6 +268,13 @@ globalThis.W3 = (() => {
     uCloudAt: { value: null },
     uLattice: { value: null },
     uTurn: { value: 9 },
+    uHearth: { value: null }, // xy the keep (tiles), z 1: its lantern keeps the snow away, w 1: light runs in the ground, see w3thaw and w3root in terrain.js
+    // the great moments of an island, set by island_events.js: uEvent x the heat of an eruption, z and w the light in Thornwood's roots
+    // (how far it still has to go, how strong); uShade a dark ring (centre x and z, outer and inner radius, w 0: none); uSpots the special
+    // ground (world x and z, and a strength)
+    uEvent: { value: null },
+    uShade: { value: null },
+    uSpots: { value: null },
     uTurnSnow: { value: null }, // the front of a new season: see W.turn in terrain.js, which moves it
     uSunLit: { value: null },
     uSunDir: { value: null }, // sun colour x strength (vec3) and the direction towards the sun; declare them yourself
@@ -392,54 +400,118 @@ globalThis.W3 = (() => {
   };
   // Bakes every mesh in a group into ONE non-indexed geometry with position, normal, color and aSurf (rough, metal,
   // glow, snow), so a whole model is a single draw call. flat = facet normals. tag(mesh, count) may push extra data.
-  W.merge = (group, { flat = true, tag = null } = {}) => {
+  W.merge = (group, o) => W.drain(W.mergeWork(group, o));
+  W.drain = (work) => {
+    for (;;) {
+      const s = work.next();
+      if (s.done) return s.value;
+    }
+  };
+  // The same in small steps: the caller goes on with it when there is time.
+  W.mergeWork = function* (group, { flat = true, tag = null } = {}) {
     const T = W.T,
-      P = [],
-      N = [],
-      C = [],
-      S = [];
+      list = [];
     group.updateMatrixWorld(true);
     const inv = new T.Matrix4().copy(group.matrixWorld).invert(),
       mx = new T.Matrix4(),
-      v = new T.Vector3(),
       nm = new T.Matrix3();
+    let total = 0;
     group.traverse((o) => {
       if (!o.isMesh) return;
       const g = o.geometry,
-        ix = g.index;
+        count = g.index ? g.index.count : g.attributes.position.count;
+      list.push([o, count]);
+      total += count;
+    });
+    const P = new Float32Array(total * 3),
+      N = new Float32Array(total * 3),
+      C = new Float32Array(total * 3),
+      S = new Float32Array(total * 4);
+    let start = 0,
+      since = 0;
+    for (const [o, count] of list) {
+      if ((since += count) > 4000) {
+        since = 0;
+        yield;
+      }
+      const g = o.geometry,
+        ix = g.index && g.index.array,
+        col = o.material.color,
+        s = o.material.userData.surf || [o.material.roughness, o.material.metalness, 0, 1],
+        p = plain(g.attributes.position),
+        n = plain(g.attributes.normal),
+        vc = plain(g.attributes.color);
       mx.multiplyMatrices(inv, o.matrixWorld);
       nm.getNormalMatrix(mx);
-      const p = g.attributes.position,
-        n = g.attributes.normal,
-        vc = g.attributes.color,
-        col = o.material.color,
-        s = o.material.userData.surf || [o.material.roughness, o.material.metalness, 0, 1];
-      const start = P.length / 3,
-        mirror = mx.determinant() < 0;
-      const count = ix ? ix.count : p.count;
+      const m = mx.elements,
+        k = nm.elements,
+        mirror = mx.determinant() < 0,
+        own = p.length / 3;
+      // Every corner of the part is worked out once, then written for each triangle that uses it.
+      const p1 = new Float32Array(own * 3),
+        n1 = new Float32Array(own * 3);
+      for (let j = 0; j < own * 3; j += 3) {
+        const x = p[j],
+          y = p[j + 1],
+          z = p[j + 2],
+          w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+        p1[j] = (m[0] * x + m[4] * y + m[8] * z + m[12]) * w;
+        p1[j + 1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) * w;
+        p1[j + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
+        if (n) {
+          const a = n[j],
+            b = n[j + 1],
+            c = n[j + 2],
+            X = k[0] * a + k[3] * b + k[6] * c,
+            Y = k[1] * a + k[4] * b + k[7] * c,
+            Z = k[2] * a + k[5] * b + k[8] * c,
+            l = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1);
+          n1[j] = X * l;
+          n1[j + 1] = Y * l;
+          n1[j + 2] = Z * l;
+        } else n1[j + 1] = 1;
+      }
       for (let i = 0; i < count; i++) {
-        const e = mirror ? i - (i % 3) + [0, 2, 1][i % 3] : i,
-          j = ix ? ix.getX(e) : e;
-        v.fromBufferAttribute(p, j).applyMatrix4(mx);
-        P.push(v.x, v.y, v.z);
-        if (n) v.fromBufferAttribute(n, j).applyMatrix3(nm).normalize();
-        else v.set(0, 1, 0);
-        N.push(v.x, v.y, v.z);
-        if (vc) C.push(col.r * vc.getX(j), col.g * vc.getY(j), col.b * vc.getZ(j));
-        else C.push(col.r, col.g, col.b);
-        S.push(s[0], s[1], s[2], s[3]);
+        const e = mirror ? i - (i % 3) + ((3 - (i % 3)) % 3) : i,
+          j = (ix ? ix[e] : e) * 3,
+          a = (start + i) * 3,
+          b = (start + i) * 4;
+        P[a] = p1[j];
+        P[a + 1] = p1[j + 1];
+        P[a + 2] = p1[j + 2];
+        N[a] = n1[j];
+        N[a + 1] = n1[j + 1];
+        N[a + 2] = n1[j + 2];
+        C[a] = vc ? col.r * vc[j] : col.r;
+        C[a + 1] = vc ? col.g * vc[j + 1] : col.g;
+        C[a + 2] = vc ? col.b * vc[j + 2] : col.b;
+        S[b] = s[0];
+        S[b + 1] = s[1];
+        S[b + 2] = s[2];
+        S[b + 3] = s[3];
       }
       if (tag) tag(o, count, start);
-    });
+      start += count;
+    }
     const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.Float32BufferAttribute(P, 3));
-    geo.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
-    geo.setAttribute('color', new T.Float32BufferAttribute(C, 3));
-    geo.setAttribute('aSurf', new T.Float32BufferAttribute(S, 4));
+    geo.setAttribute('position', new T.BufferAttribute(P, 3));
+    geo.setAttribute('normal', new T.BufferAttribute(N, 3));
+    geo.setAttribute('color', new T.BufferAttribute(C, 3));
+    geo.setAttribute('aSurf', new T.BufferAttribute(S, 4));
+    yield;
     if (flat) geo.computeVertexNormals();
     geo.computeBoundingSphere();
     return geo;
   };
+  // An attribute's numbers, three to a corner.
+  function plain(a) {
+    if (!a) return null;
+    if (a.itemSize === 3 && !a.isInterleavedBufferAttribute && !a.normalized && a.array instanceof Float32Array)
+      return a.array;
+    const out = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) out.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
+    return out;
+  }
   // Models come as loose triangles with 52 bytes and more a corner, and the card reads all of it several times a frame (view,
   // shadow, mirror). pack() keeps each different corner once and stores everything except positions in 16 bits a
   // number: the same picture from a fraction of the memory traffic. It runs for models that stand in the scene, a little
@@ -474,7 +546,16 @@ globalThis.W3 = (() => {
     for (const k in g.morphAttributes) if (g.morphAttributes[k].length) return null;
     return A;
   }
-  function pack(g, A) {
+  // Runs fn(from, to) over n corners, a few thousand at a time, with a rest after each part.
+  function* chunks(n, fn) {
+    for (let i = 0; i < n; i += 8192) {
+      fn(i, Math.min(n, i + 8192));
+      yield;
+    }
+  }
+  W.chunks = chunks;
+  // In small steps (it yields), because a large model takes 10 ms and more in one go.
+  function* pack(g, A) {
     const T = W.T,
       pos = g.attributes.position;
     let done = packed.get(pos);
@@ -491,80 +572,102 @@ globalThis.W3 = (() => {
       for (const [k, a] of A) {
         const s = a.itemSize,
           src = a.array;
-        let dst,
-          wide = s;
+        let dst = src,
+          wide = s,
+          top = 0,
+          low = 0;
         from[k] = new WeakRef(a);
-        if (k === 'position') dst = src;
-        else if (k === 'normal') {
+        if (k === 'normal') {
           wide = 4;
-          dst = new Int16Array(n * 4);
-          for (let i = 0; i < n; i++)
-            for (let c = 0; c < 3; c++) dst[i * 4 + c] = Math.round(Math.max(-1, Math.min(1, src[i * 3 + c])) * 32767);
-        } else if (k === 'color') {
-          dst = src;
-          if (s === 3 && src.every((v) => v >= 0 && v <= 1)) {
-            wide = 4;
-            dst = new Uint16Array(n * 4);
-            for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) dst[i * 4 + c] = Math.round(src[i * 3 + c] * 65535);
+          const to = (dst = new Int16Array(n * 4));
+          yield* chunks(n, (i, end) => {
+            for (; i < end; i++)
+              for (let c = 0; c < 3; c++) to[i * 4 + c] = Math.round(Math.max(-1, Math.min(1, src[i * 3 + c])) * 32767);
+          });
+        } else if (k !== 'position') {
+          // NaN counts as too large
+          yield* chunks(n, (i, end) => {
+            for (i *= s, end *= s; i < end; i++) {
+              const v = src[i];
+              if (!(v <= top)) top = v === v ? v : Infinity;
+              if (v < low) low = v;
+            }
+          });
+          if (k === 'color') {
+            if (s === 3 && low >= 0 && top <= 1) {
+              wide = 4;
+              const to = (dst = new Uint16Array(n * 4));
+              yield* chunks(n, (i, end) => {
+                for (; i < end; i++) for (let c = 0; c < 3; c++) to[i * 4 + c] = Math.round(src[i * 3 + c] * 65535);
+              });
+            }
+          } else if (top <= 2 && low >= -2) {
+            const w = (wide = s + (s & 1)),
+              to = (dst = new Uint16Array(n * w));
+            yield* chunks(n, (from, end) => {
+              for (let c = 0; c < s; c++)
+                for (let i = from, was = NaN, h = 0; i < end; i++) {
+                  const v = src[i * s + c]; // most neighbours are the same
+                  if (v !== was) h = half((was = v));
+                  to[i * w + c] = h;
+                }
+            });
           }
-        } else {
-          let top = 0;
-          for (let i = 0; i < src.length; i++) {
-            const v = Math.abs(src[i]);
-            if (!(v <= top)) top = v;
-          }
-          if (top <= 2) {
-            wide = s + (s & 1);
-            dst = new Uint16Array(n * wide);
-            for (let i = 0; i < n; i++) for (let c = 0; c < s; c++) dst[i * wide + c] = half(src[i * s + c]);
-          } else dst = src;
         }
         const bits = new Uint32Array(dst.buffer, dst.byteOffset, dst.byteLength >> 2),
           w = bits.length / n;
         out.push({ k, a, dst, wide, bits, w });
         words += w;
       }
-      // Same bits, same corner: an open hash table over whole corners.
+      // Same bits, same corner: an open hash table over whole corners, each laid out in one row.
+      const rows = new Uint32Array(n * words);
+      let col = 0;
+      for (const { bits, w } of out) {
+        const at = col;
+        col += w;
+        yield* chunks(n, (from, end) => {
+          for (let c = 0; c < w; c++) for (let i = from; i < end; i++) rows[i * words + at + c] = bits[i * w + c];
+        });
+      }
       let size = 1;
       while (size < n * 2) size *= 2;
       const table = new Int32Array(size).fill(-1),
         index = new Uint32Array(n),
         keep = new Uint32Array(n);
       let m = 0;
-      for (let i = 0; i < n; i++) {
-        let h = 2166136261;
-        for (const o of out) for (let c = i * o.w, e = c + o.w; c < e; c++) h = Math.imul(h ^ o.bits[c], 16777619);
-        h ^= h >>> 15;
-        h = Math.imul(h, 2246822519);
-        h ^= h >>> 13;
-        for (let at = h & (size - 1); ; at = (at + 1) & (size - 1)) {
-          const v = table[at];
-          if (v < 0) {
-            table[at] = m;
-            keep[m] = i;
-            index[i] = m++;
-            break;
-          }
-          let same = true;
-          const j = keep[v];
-          for (const o of out) {
-            for (let c = 0; c < o.w; c++)
-              if (o.bits[i * o.w + c] !== o.bits[j * o.w + c]) {
-                same = false;
-                break;
-              }
-            if (!same) break;
-          }
-          if (same) {
-            index[i] = v;
-            break;
+      yield* chunks(n, (i, end) => {
+        for (; i < end; i++) {
+          const r = i * words;
+          let h = 2166136261;
+          for (let c = 0; c < words; c++) h = Math.imul(h ^ rows[r + c], 16777619);
+          h ^= h >>> 15;
+          h = Math.imul(h, 2246822519);
+          h ^= h >>> 13;
+          for (let at = h & (size - 1); ; at = (at + 1) & (size - 1)) {
+            const v = table[at];
+            if (v < 0) {
+              table[at] = m;
+              keep[m] = i;
+              index[i] = m++;
+              break;
+            }
+            const q = keep[v] * words;
+            let c = 0;
+            while (c < words && rows[r + c] === rows[q + c]) c++;
+            if (c === words) {
+              index[i] = v;
+              break;
+            }
           }
         }
-      }
+      });
       const attrs = {};
       for (const o of out) {
-        const arr = new o.dst.constructor(m * o.wide);
-        for (let i = 0; i < m; i++) for (let c = 0; c < o.wide; c++) arr[i * o.wide + c] = o.dst[keep[i] * o.wide + c];
+        const { dst, wide } = o,
+          arr = new dst.constructor(m * wide);
+        yield* chunks(m, (i, end) => {
+          for (; i < end; i++) for (let c = 0; c < wide; c++) arr[i * wide + c] = dst[keep[i] * wide + c];
+        });
         // (three.js takes a colour of four numbers for one with transparency, so the padding stays outside the attribute)
         attrs[o.k] =
           o.k === 'color' && o.dst instanceof Uint16Array
@@ -583,6 +686,7 @@ globalThis.W3 = (() => {
       packed.set(pos, done);
       packed.set(attrs.position, done);
     }
+    if (g.index || A.some(([k, a]) => g.attributes[k] !== a || a.version > 1)) return; // it changed meanwhile
     g.dispose();
     for (const k in done.attrs) g.setAttribute(k, done.attrs[k]);
     g.setIndex(done.index); // the old buffers go, the new ones come with the next draw
@@ -590,17 +694,25 @@ globalThis.W3 = (() => {
   }
   W.pack = (g) => {
     const A = packable(g);
-    if (A) pack(g, A);
+    if (A) for (const _ of pack(g, A));
     return !!A;
   };
+  W.packWork = function* (g) {
+    const A = packable(g);
+    if (A) yield* pack(g, A);
+  };
   const packSeen = new WeakSet();
-  let packList = [];
+  let packList = [],
+    packJob = null,
+    packTurn = false;
   function packStep(ms) {
     const end = performance.now() + ms;
-    while (packList.length && performance.now() < end) {
-      W.pack(packList.pop());
+    while ((packJob || packList.length) && performance.now() < end) {
+      if (!packJob) packJob = W.packWork(packList.pop());
+      if (packJob.next().done) packJob = null;
     }
   }
+  W.packStep = packStep;
   W.packSoon = (g) => {
     if (!packSeen.has(g) && g.attributes.position && g.attributes.position.count >= 1000) {
       packSeen.add(g);
@@ -670,7 +782,7 @@ globalThis.W3 = (() => {
     },
     { sun: 0xffe2ae, sunI: 4.4, sky: 0x9fc0f4, gnd: 0x7a8a50, fill: 0.86, expo: 1.03, haze: 0x9cc4c8, mist: 0.4 },
     { sun: 0xffcb84, sunI: 4.4, sky: 0x98aef2, gnd: 0x8a7a48, fill: 0.78, expo: 1.03, haze: 0xd8b888, mist: 0.22 },
-    { sun: 0xffb874, sunI: 4.7, sky: 0x9f9ae6, gnd: 0x8a5a38, fill: 0.8, expo: 1.03, haze: 0xd09870, mist: 0.6 },
+    { sun: 0xffc68c, sunI: 4.7, sky: 0x929cee, gnd: 0x806448, fill: 0.82, expo: 1.03, haze: 0xc8a08c, mist: 0.6 },
   ];
   // cool: how far haze and sunlight turn to grey-blue; mist: factor on the season's sea mist; shaft: visible light beams
   const WX = {
@@ -688,16 +800,16 @@ globalThis.W3 = (() => {
       shaft: 0.9,
     },
     fog: {
-      sun: 0.6,
-      fill: 1.2,
-      cloud: 0.15,
+      sun: 0.74,
+      fill: 1.06,
+      cloud: 0.3,
       wet: 0.2,
       wind: 0.05,
-      sat: 0.92,
-      haze: 0.24,
-      hazeCol: 0xa9a8d0,
-      cool: 0.6,
-      mist: 2.2,
+      sat: 1,
+      haze: 0.17,
+      hazeCol: 0xa0a2cc,
+      cool: 0.3,
+      mist: 1.7,
       shaft: 1.2,
     },
     wind: { sun: 0.95, fill: 1, cloud: 0.62, wet: 0, wind: 0.42, sat: 1, haze: 0.02, cool: 0, mist: 0.4, shaft: 1.1 },
@@ -732,8 +844,9 @@ globalThis.W3 = (() => {
       cloud: 0.1,
       wet: 0,
       wind: 0.05,
-      sat: 1.05,
-      haze: 0.08,
+      sat: 1,
+      haze: 0.05,
+      hazeCol: 0xe6d2b8,
       cool: 0,
       mist: 0.3,
       shaft: 0.8,
@@ -800,7 +913,7 @@ globalThis.W3 = (() => {
     // Magic towers light the ground round them.
     for (const t of game.towers) {
       const c = t.key === 'fire' ? 0xff7a2a : t.key === 'lightning' ? 0xffd884 : t.key === 'frost' ? 0x74c8ff : 0;
-      if (!c || t.silencedUntil > game.gameTime) continue; // a silenced tower is dark
+      if (!c || t.flooded || t.silencedUntil > game.gameTime) continue; // a silenced tower is dark
       const flick =
         t.key === 'fire'
           ? 0.85 + 0.25 * noise(time * 7 + t.x * 9, t.y * 5)
@@ -1065,7 +1178,7 @@ globalThis.W3 = (() => {
       m = W.moodOf(MOOD[W.season], W.season),
       w = WX[kind] || WX.clear,
       k = mood ? 1 - Math.exp(-dt * 0.9) : 1,
-      cdl = STYLE.cdl[CDL[W.season]];
+      cdl = m.cdl || STYLE.cdl[CDL[W.season]]; // an island may have a grade of its own
     if (!mood)
       mood = {
         sun: new T.Color(m.sun),
@@ -1148,6 +1261,7 @@ globalThis.W3 = (() => {
     softRT,
     compRT,
     histRT = [],
+    photos = [],
     bloomRT = [],
     quad,
     quadCam,
@@ -1166,9 +1280,8 @@ globalThis.W3 = (() => {
     pLens,
     pFinal,
     lensRT,
-    midRT,
     moveRT,
-    pMid,
+    pShow,
     pMove,
     size = { w: 0, h: 0, pr: 1, out: 1 };
   let frameNo = 0,
@@ -1246,8 +1359,16 @@ globalThis.W3 = (() => {
     volRT = rt();
     softRT = rt();
     compRT = rt();
-    histRT = [rt(), rt(), rt()]; // the newest first; two are on show while the third is being drawn
-    midRT = rt();
+    histRT = [rt(), rt()]; // the newest first
+    // Finished pictures (graded, 10 bits a colour), the newest first, while a world picture takes several page frames: see show.
+    photos = [0, 1].map(
+      () =>
+        new T.WebGLRenderTarget(4, 4, {
+          type: 'UNSIGNED_INT_2_10_10_10_REV',
+          internalFormat: 'RGB10_A2',
+          depthBuffer: false,
+        }),
+    );
     moveRT = rt();
     lensRT = rt();
     for (let i = 0; i < 6; i++) bloomRT.push(rt());
@@ -1385,6 +1506,12 @@ globalThis.W3 = (() => {
         // In a thick fight a figure takes less of all this light and keeps a deeper colour: what stands there matters more than
         // what lights it.
         if (fig * uThick > .01) { c = own + (c - own) * (1. - .65 * uThick); c = max(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1. + .24 * uThick), 0.) * (1. - .14 * uThick); }
+        // The King's darkness: it spares the foes, whatever shines by itself, and a ring round each black stone.
+        if (uShade.w > 0.) {
+          float q = distance(wp.xz, uShade.xy) + (w3noise(wp.xz * .021 + uTime * .3) - .5) * 70. + (w3noise(wp.xz * .07 - uTime * .4) - .5) * 26., lamp = 0.;
+          for (int i = 0; i < 3; i++) lamp = max(lamp, uSpots[i].z * smoothstep(66., 34., distance(wp.xz, uSpots[i].xy)));
+          float k = smoothstep(uShade.z + 14., uShade.z - 26., q) * smoothstep(uShade.w - 60., uShade.w + 90., q), rim = exp(-pow((q - uShade.z) / 15., 2.)) * step(uShade.z, 1190.);
+          c = mix(c, c * vec3(.16, .13, .25) + vec3(.004, .002, .012), k * (1. - lamp) * (1. - .8 * fig) * (1. - .8 * smoothstep(.8, 2.4, lum))) + vec3(.30, .10, .95) * rim * .55 * (1. - fig); }
         vec4 vol = texture2D(tV, vUv + .5 * uVPx);                              // smoothed by pSoft
         c = c * vol.a + vol.rgb;
         // Haze gathers over the sea and towards the top of the frame, and stays thin over the board.
@@ -1519,13 +1646,14 @@ globalThis.W3 = (() => {
         vec3 p0 = texture2D(t, vec2(b.x, a.y)).rgb, p1 = texture2D(t, vec2(a.x, b.y)).rgb, p2 = texture2D(t, b).rgb, p3 = texture2D(t, vec2(d.x, b.y)).rgb, p4 = texture2D(t, vec2(b.x, d.y)).rgb;
         vec3 r = (p0 * k0 + p1 * k1 + p2 * k2 + p3 * k3 + p4 * k4) / (k0 + k1 + k2 + k3 + k4);
         return vec4(clamp(r, min(min(p0, p1), min(p2, min(p3, p4))), max(max(p0, p1), max(p2, max(p3, p4)))), mid.a); } // no rings round bright points`;
+    const GRAIN =
+        'float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+      FILM =
+        'c *= 1. - uVig * smoothstep(.12, .62, dot(q, q)); c += (h(gl_FragCoord.xy + fract(uTime) * 91.7) - .5) * .012;';
     pFinal = pass(
       `varying vec2 vUv; uniform sampler2D tS, tB, tL; uniform vec2 uPx, uView; uniform float uMax, uShimmer; uniform vec4 uH[8]; uniform float uHK[8]; uniform int uHN; uniform float uBloom, uExpo, uTime, uSat, uPulse, uVig, uPr, uGlow, uSharp;
-      uniform vec3 uSlope, uOffset, uSunCol; uniform float uPower, uThick; uniform vec4 uReB; uniform sampler2D uFig; uniform sampler2D tA, tM; uniform float uFuse; uniform vec2 uTexel; ${DISC}
-      ${SHARP}
-      // The picture in between at a spot, straight from the last two world pictures: what pMid does, for a camera that stands still.
-      vec4 look(vec2 uv){ if (uFuse <= 0.) return texture2D(tS, uv); vec2 v = texture2D(tM, uv).xy; if (dot(v, v) > 1e-12) return sharp(tS, uv + v * uFuse); vec4 b = texture2D(tS, uv); return mix(b, texture2D(tA, uv), uFuse); }
-      float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      uniform vec3 uSlope, uOffset, uSunCol; uniform float uPower, uThick; uniform sampler2D uFig; uniform float uFilm; ${DISC}
+      ${GRAIN}
       float curve(float x){ return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
       // Film curve per channel, mixed with one that keeps the hue, so fire stays orange and magic stays violet when bright.
       vec3 tone(vec3 x){ vec3 a = vec3(curve(x.r), curve(x.g), curve(x.b)); float m = max(x.r, max(x.g, x.b)); vec3 b = x / max(m, 1e-4) * curve(m); return mix(a, b, .24); }
@@ -1536,26 +1664,25 @@ globalThis.W3 = (() => {
         for (int i = 0; i < 8; i++) { if (i >= uHN) break; vec2 d = (wo - uH[i].xy) / uH[i].z; d.y = d.y > 0. ? d.y * .55 : d.y * 1.4; float k = smoothstep(1., .15, length(d)) * uHK[i];
           if (k > 0.) { vec2 p = wo * .12 + vec2(0., -uTime * 4.) + uH[i].w; off += vec2(ns(p), ns(p + 31.) * .7) * k * 2.6; } }
         if (uShimmer > .01) { vec2 p = wo * vec2(.07, .13) + vec2(0., -uTime * 2.4); off += vec2(ns(p), 0.) * uShimmer * 1.1; }
-        uv += off / uView; vec4 t = look(uv); vec3 c = t.rgb; float r = t.a * uMax;
+        uv += off / uView; vec4 t = texture2D(tS, uv); vec3 c = t.rgb; float r = t.a * uMax;
         // A breath of colour fringing in the outer corners only: red and blue are shifted apart, in pixels.
         float fr = smoothstep(.16, .5, dot(q, q)) * 1.6 * uPr; vec2 sh = fringe(q, fr);
-        if (r > .6) { float far = smoothstep(${LENS}., ${LENS + 1.5}, r); if (far < 1.) c = disc(c, uFuse > 0. ? uv + texture2D(tM, uv).xy * uFuse : uv, r, sh); if (far > 0.) c = mix(c, texture2D(tL, (uv - .5) * uReB.xy + .5 + uReB.zw).rgb, far); }
-        else if (fr > .05) { c.r = mix(c.r, look(uv + sh * uPx).r, .8); c.b = mix(c.b, look(uv - sh * uPx).b, .8); }
+        if (r > .6) { float far = smoothstep(${LENS}., ${LENS + 1.5}, r); if (far < 1.) c = disc(c, uv, r, sh); if (far > 0.) c = mix(c, texture2D(tL, uv).rgb, far); }
+        else if (fr > .05) { c.r = mix(c.r, texture2D(tS, uv + sh * uPx).r, .8); c.b = mix(c.b, texture2D(tS, uv - sh * uPx).b, .8); }
         // Sharpen by the local contrast, never past the neighbours' range. What the lens blurs has none left.
         float crisp = uSharp * smoothstep(3., .6, r);
         if (crisp > 0.) {
-          vec3 a = look(uv + vec2(uPx.x, 0.)).rgb, b = look(uv - vec2(uPx.x, 0.)).rgb, d = look(uv + vec2(0., uPx.y)).rgb, e = look(uv - vec2(0., uPx.y)).rgb, m = t.rgb;
+          vec3 a = texture2D(tS, uv + vec2(uPx.x, 0.)).rgb, b = texture2D(tS, uv - vec2(uPx.x, 0.)).rgb, d = texture2D(tS, uv + vec2(0., uPx.y)).rgb, e = texture2D(tS, uv - vec2(0., uPx.y)).rgb, m = t.rgb;
           vec3 lo = min(m, min(min(a, b), min(d, e))), hi = max(m, max(max(a, b), max(d, e)));
           c += clamp((m - (a + b + d + e) * .25) * crisp, (lo - m) * .6, (hi - m) * .6); }
-        c += texture2D(tB, (vUv - .5) * uReB.xy + .5 + uReB.zw).rgb * uBloom * (uThick > .01 && texelFetch(uFig, ivec2(vUv * vec2(textureSize(uFig, 0))), 0).a > 0. ? 1. - .7 * uThick : 1.); // in a thick fight the glow stays round the bodies, not on them
+        c += texture2D(tB, vUv).rgb * uBloom * (uThick > .01 && texelFetch(uFig, ivec2(vUv * vec2(textureSize(uFig, 0))), 0).a > 0. ? 1. - .7 * uThick : 1.); // in a thick fight the glow stays round the bodies, not on them
         vec2 sp = vec2(vUv.x + .08, 1.12 - vUv.y); c += uSunCol * uGlow * exp(-length(sp) * 3.);
         c *= uExpo * (1. + uPulse); c = tone(c);
         c = pow(c, vec3(1. / 2.2));
         c = pow(max(c * uSlope + uOffset, 0.), vec3(uPower)); c = mix(c, c * c * (3. - 2. * c), .34);
         float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, uSat);
         c = mix(c, c * mix(vec3(.93, .95, 1.09), vec3(1.05, 1.01, .94), smoothstep(.15, .8, l)), .8);
-        c *= 1. - uVig * smoothstep(.12, .62, dot(q, q));
-        c += (h(gl_FragCoord.xy + fract(uTime) * 91.7) - .5) * .012;
+        if (uFilm > .5) { ${FILM} }
         gl_FragColor = vec4(c, 1.); }`,
       {
         tS: tex(),
@@ -1583,15 +1710,11 @@ globalThis.W3 = (() => {
         uPower: num(1),
         uFig: W.fig.tex,
         uThick: num(0),
-        uReB: { value: new T.Vector4(1, 1, 0, 0) },
-        tA: tex(),
-        tM: { value: moveRT.texture },
-        uFuse: num(0), // how much of the older picture (tA) is still in it; 0: tS is shown as it is
-        uTexel: v2(),
+        uFilm: num(1), // 0: a photo, which gets vignette and grain when it is shown
       },
     );
     // Pictures in between, see "a world picture over several page frames". pMove: how far the enemies near each spot moved,
-    // spread a little past their outlines. pMid: the last two world pictures, each moved to the moment and the camera of now.
+    // spread a little past their outlines. pShow: the last two photos, each moved to the moment and the camera of now.
     pMove = pass(
       `varying vec2 vUv; uniform highp sampler2D uFig, uVel; uniform vec2 uStep; uniform float uFigs;
       void main(){ vec2 best = vec2(0.); float far = 9.; if (uFigs > .5) { ivec2 sz = textureSize(uFig, 0), at = ivec2(vUv * vec2(sz));
@@ -1602,20 +1725,26 @@ globalThis.W3 = (() => {
     );
     // Enemies come from the newest picture alone, moved along: two blended ones would show their legs twice. Where a picture is
     // read between its pixels it goes through a sharp filter.
-    pMid = pass(
-      `varying vec2 vUv; uniform sampler2D tA, tB, tM; uniform vec4 uReA, uReB; uniform float uT; uniform vec2 uTexel;
+    pShow = pass(
+      `varying vec2 vUv; uniform sampler2D tA, tB, tM; uniform vec4 uReA, uReB; uniform float uT, uVig, uTime; uniform vec2 uTexel;
       ${SHARP}
-      void main(){ vec2 a = (vUv - .5) * uReA.xy + .5 + uReA.zw, b = (vUv - .5) * uReB.xy + .5 + uReB.zw, v = texture2D(tM, b).xy;
-        vec4 B = sharp(tB, b + v * (1. - uT)); float in0 = step(0., min(min(a.x, a.y), min(1. - a.x, 1. - a.y))), still = step(dot(v, v), 1e-12);
-        gl_FragColor = (1. - uT) * in0 * still > 0. ? mix(B, sharp(tA, a), 1. - uT) : B; }`,
+      ${GRAIN}
+      void main(){ vec2 a = (vUv - .5) * uReA.xy + .5 + uReA.zw, b = (vUv - .5) * uReB.xy + .5 + uReB.zw, v = texture2D(tM, b).xy, q = vUv - .5;
+        b = 1. - abs(1. - abs(b)); // a view that has just grown past the picture: its edge is mirrored, not drawn out in stripes
+        vec3 c = sharp(tB, b + v * (1. - uT)).rgb; float in0 = step(0., min(min(a.x, a.y), min(1. - a.x, 1. - a.y))), still = step(dot(v, v), 1e-12);
+        if ((1. - uT) * in0 * still > 0.) c = mix(c, sharp(tA, a).rgb, 1. - uT);
+        ${FILM}
+        gl_FragColor = vec4(c, 1.); }`,
       {
         tA: tex(),
         tB: tex(),
         tM: { value: moveRT.texture },
         uReA: { value: new T.Vector4(1, 1, 0, 0) },
-        uReB: pFinal.uniforms.uReB,
+        uReB: { value: new T.Vector4(1, 1, 0, 0) },
         uT: num(1),
         uTexel: v2(),
+        uVig: pFinal.uniforms.uVig,
+        uTime: uniforms.uTime,
       },
     );
     W.post = {
@@ -1640,12 +1769,12 @@ globalThis.W3 = (() => {
       const ow = px(w, out),
         oh = px(h, out),
         part = (r, n) => r.setSize(Math.max(2, Math.ceil(ow / n)), Math.max(2, Math.ceil(oh / n)));
-      for (const r of histRT) r.setSize(ow, oh);
+      for (const r of [...histRT, ...photos]) r.setSize(ow, oh);
+      photos[0].of = photos[1].of = null;
       for (const r of [aoRT, aoRT2, linRT]) part(r, 2.4);
       part(volRT, 5);
       part(softRT, 5);
       part(lensRT, 2);
-      midRT.setSize(ow, oh);
       part(moveRT, 4);
       bloomRT.forEach((r, i) => part(r, 4 << i)); // from a quarter size on; the half-size level cost more than all others together
     }
@@ -1687,6 +1816,7 @@ globalThis.W3 = (() => {
   // Big pictures that change slowly take turns, so no frame draws them all: W.beat counts the frames 0 to 3. The sun's shadow
   // map is drawn on 0 and 2, the sea's mirror (terrain.js) on 1, the clouds (sky.js) on 3.
   W.beat = 0;
+  W.late = null; // the module whose slow picture (drawMirror) waits for the second page frame, because the first is the longest
   // The scene in three draws into the same picture, for three page frames: first the solid things that hide much (towers, trees,
   // the ground) and the figures seen through them, then the small solid things, then enemies and everything see-through, which
   // must come last. W.part tells enemies.js which one it is: 0 the whole scene, or 1 to 3. The parts are camera layers; every
@@ -1820,7 +1950,7 @@ globalThis.W3 = (() => {
     // Where this frame's pixels were in the last one.
     const t = pTaa.uniforms,
       same = histOk && Math.abs(view.w / prevView.w - 1) < 0.0005,
-      [old, , now] = histRT;
+      [old, now] = histRT;
     t.tC.value = compRT.texture;
     t.tH.value = old.texture;
     t.uIn.value.set(pw, ph);
@@ -1904,36 +2034,46 @@ globalThis.W3 = (() => {
       l.uPr.value = size.out;
       draw(pLens, lensRT);
     }
+    if (W.slices > 1) develop();
   }
-  W.showNow = (t, eye) => show(t, eye); // for timing
+  W.showNow = (t, eye, straight) => (straight ? draw(pFinal, null) : show(t, eye)); // for timing and tests
   let V3 = null;
   const same = (a, b) => Math.abs(a.w - b.w) + Math.abs(a.cx - b.cx) + Math.abs(a.cy - b.cy) < 1e-6 * b.w;
-  // Puts the world on the screen. t: how far between the last two world pictures, 1 the newest itself.
+  // Lens, glow, film curve and grade for the newest picture, kept as a photo.
+  function develop() {
+    const now = histRT[0],
+      p = photos.pop();
+    photos.unshift(p);
+    pFinal.uniforms.uFilm.value = 0;
+    draw(pFinal, p);
+    pFinal.uniforms.uFilm.value = 1;
+    p.of = now.seen;
+    p.after = now.after && photos[1].of === histRT[1].seen; // whether the photo before it can be blended with it
+  }
+  // Puts the world on the screen. t: how far between the last two world pictures, 1 the newest itself. A picture that is shown
+  // once is graded straight onto the screen. One that is shown over several page frames was developed once, and each of
+  // these only lays two photos over each other, which costs a small part of the grading.
   function show(t, eye) {
-    const [B, A] = histRT,
-      f = pFinal.uniforms,
-      to = (u, p) => u.set(eye.w / p.w, eye.h / p.h, (eye.cx - p.cx) / p.w, -(eye.cy - p.cy) / p.h);
-    if (!B.seen) return;
-    to(f.uReB.value, B.seen);
-    const still = Math.abs(f.uReB.value.x - 1) + Math.abs(f.uReB.value.z) + Math.abs(f.uReB.value.w) < 1e-6;
-    f.tS.value = B.texture;
-    f.uFuse.value = 0;
-    const between = t < 1 && B.after && A.seen;
-    if (between && still && same(A.seen, B.seen)) {
-      f.uFuse.value = 1 - t;
-      f.tA.value = A.texture;
-      f.uTexel.value.set(1 / B.width, 1 / B.height);
-    } else if (!still || between) {
-      const m = pMid.uniforms;
-      m.tB.value = B.texture;
-      m.uTexel.value.set(1 / B.width, 1 / B.height);
-      m.tA.value = A.texture;
-      m.uT.value = B.after && A.seen ? t : 1;
-      to(m.uReA.value, A.seen || B.seen);
-      draw(pMid, midRT);
-      f.tS.value = midRT.texture;
+    const now = histRT[0];
+    if (!now.seen) return;
+    if (photos[0].of !== now.seen) {
+      if (t >= 1 && same(now.seen, eye)) {
+        draw(pFinal, null);
+        return;
+      }
+      develop();
     }
-    draw(pFinal, null);
+    const [B, A] = photos,
+      u = pShow.uniforms,
+      both = t < 1 && B.after,
+      to = (v, p) => v.set(eye.w / p.w, eye.h / p.h, (eye.cx - p.cx) / p.w, -(eye.cy - p.cy) / p.h);
+    to(u.uReB.value, B.of);
+    to(u.uReA.value, both ? A.of : B.of);
+    u.tB.value = B.texture;
+    u.tA.value = A.texture;
+    u.uTexel.value.set(1 / B.width, 1 / B.height);
+    u.uT.value = both ? t : 1;
+    draw(pShow, null);
   }
   // A brief exposure lift, used in place of any camera shake. Limits come from the design bible.
   W.pulse = (k) => {
@@ -1964,8 +2104,54 @@ globalThis.W3 = (() => {
       k,
     };
   }
+  // Zooming out shows land that the last picture did not have yet. So while the view grows, a picture is drawn as wide as the
+  // view will be when it is last shown. was, now: the view at the last picture and at this one, ms apart; ms ahead: how long
+  // this one is on show; goal: { z: how many times wider the view is going to be, x, y: the point that stays } of an easing zoom.
+  W.widen = (was, now, ms, ahead, goal) => {
+    const n = ms > 0 && ms < 250 ? Math.min(2, ahead / ms) : 0,
+      grow = was && now.w > was.w * 1.0005 ? n : 0;
+    if (!grow && !(goal && goal.z > 1)) return now;
+    let l = now.cx - now.w / 2,
+      r = l + now.w,
+      t = now.cy - now.h / 2,
+      b = t + now.h;
+    if (goal) {
+      l = Math.min(l, goal.x + (l - goal.x) * goal.z);
+      r = Math.max(r, goal.x + (r - goal.x) * goal.z);
+      t = Math.min(t, goal.y + (t - goal.y) * goal.z);
+      b = Math.max(b, goal.y + (b - goal.y) * goal.z);
+    } else {
+      l += Math.min(0, l - was.cx + was.w / 2) * grow;
+      r += Math.max(0, r - was.cx - was.w / 2) * grow;
+      t += Math.min(0, t - was.cy + was.h / 2) * grow;
+      b += Math.max(0, b - was.cy - was.h / 2) * grow;
+    }
+    const s = Math.min(1.3, Math.max((r - l) / now.w, (b - t) / now.h));
+    return { cx: (l + r) / 2, cy: (t + b) / 2, w: now.w * s, h: now.h * s, k: now.k / s };
+  };
+  let seenEye = null,
+    seenAt = 0;
+  function lookAhead(game) {
+    const eye = lookNow(game),
+      now = performance.now();
+    if (!eye) return eye;
+    const was = seenEye,
+      ms = now - seenAt;
+    seenEye = eye;
+    seenAt = now;
+    if (W.sync || !W.shown || W.slices < 2) return eye;
+    const ahead = 2 * W.slices * pace.page,
+      g = game.camGoal,
+      cam = game.cameras.main;
+    let goal = null;
+    if (g && g.z < cam.zoom) {
+      const p = cam.getWorldPoint(g.sx, g.sy);
+      goal = { z: Math.pow(cam.zoom / g.z, 1 - Math.exp(-0.015 * ahead)), x: p.x, y: p.y };
+    }
+    return W.widen(was, eye, ms, ahead, goal);
+  }
   function syncCamera(game) {
-    const eye = lookNow(game);
+    const eye = lookAhead(game);
     if (!eye) return false;
     const { cx: lx, cy: ly, k } = eye,
       vw = window.innerWidth,
@@ -2011,7 +2197,7 @@ globalThis.W3 = (() => {
       keep = quad.material;
     R.compile(W.scene, W.camera);
     one.add(quad);
-    for (const m of [pAO, pLin, pBlur, pAir, pVol, pSoft, pComp, pTaa, pDown, pUp, pLens, pFinal, pMid, pMove]) {
+    for (const m of [pAO, pLin, pBlur, pAir, pVol, pSoft, pComp, pTaa, pDown, pUp, pLens, pFinal, pShow, pMove]) {
       quad.material = m;
       R.compile(one, quadCam);
     }
@@ -2051,6 +2237,7 @@ globalThis.W3 = (() => {
       mask = C.layers.mask;
     // Only what the driver has finished, so nothing waits for it; after 4 s everything that is left.
     const ready = (o) => {
+      if (o.userData.unmade) return false; // its model is still being made (enemies.js)
       if (warmFor > 4) return true;
       for (const m of [o.material].flat()) {
         const p = W.renderer.properties.get(m).currentProgram;
@@ -2210,6 +2397,25 @@ globalThis.W3 = (() => {
     }
     return 0;
   };
+  // The finished picture itself (W.outPr), the last resort of a handheld. It gets fewer pixels when the smallest scene and the most
+  // slices are still too slow for three seconds, and gets them back, a step at a time, once everything else is at its best and
+  // stays so: a hot or busy moment must not blur the rest of the game. slow, best: what is true now. Returns -1, 0 or 1.
+  W.screenStep = (P, dt, slow, best) => {
+    P.last = slow ? (P.last || 0) + dt : 0;
+    P.calm = best ? (P.calm || 0) + dt : 0;
+    P.grown = (P.grown ?? 1e9) + dt;
+    P.patience = P.patience || 4;
+    if (P.last > 3) {
+      if (P.grown < 20) P.patience = Math.min(120, P.patience * 2); // that was too much: ask again later
+      P.last = 0;
+      return -1;
+    }
+    if (P.calm > P.patience) {
+      P.calm = P.grown = 0;
+      return 1;
+    }
+    return 0;
+  };
   function stepPace(raw) {
     const gl = W.renderer.getContext(),
       P = pace,
@@ -2236,14 +2442,21 @@ globalThis.W3 = (() => {
     // While pictures are dealt out, more slices come before a smaller scene, and a bigger scene waits until one slice is enough.
     const by = W.paceStep(P, dt);
     if (by > 0 ? W.slices === 1 : by < 0 && W.slices >= (slicing.most || 4)) setScale(P.at + by);
-    // Still too slow with the smallest scene and the most slices, for three seconds: the steps that work on the whole screen get
-    // fewer pixels too. The interface has a canvas of its own and stays as sharp as before.
-    P.last =
-      W.handheld && P.at === 0 && W.slices >= (slicing.most || 4) && slicing.late > 0.12 ? (P.last || 0) + dt : 0;
-    if (P.last > 3 && W.outPr > 1.3) {
+    // The interface has a canvas of its own and stays as sharp as before.
+    if (!W.handheld) return;
+    const top = SCALES.length - 1,
+      go = W.screenStep(
+        P,
+        dt,
+        W.outPr > 1.3 && P.at === 0 && W.slices >= (slicing.most || 4) && slicing.late > 0.12,
+        W.outPr < W.fullPr && P.at === top && W.slices === 1 && P.easy > 1,
+      );
+    if (go < 0) {
       W.outPr = Math.max(1.25, W.outPr * 0.8);
       setScale(0);
-      P.last = 0;
+    } else if (go > 0) {
+      W.outPr = Math.min(W.fullPr, W.outPr * 1.25);
+      setScale(top - 1); // the scene keeps about the pixels it had
     }
   }
   // ?perf shows the numbers in a corner, for the owner of the game.
@@ -2270,7 +2483,8 @@ globalThis.W3 = (() => {
   W.queue = 2;
   W.drawn = 0; // counts every picture handed to the screen, for the counter of fps.js
   const fences = [];
-  let halfRate = false,
+  let away = 0, // pictures since the chart took the screen
+    halfRate = false,
     held = false,
     strained = false; // strained: a picture was held back since the last one
   function crowded() {
@@ -2298,6 +2512,13 @@ globalThis.W3 = (() => {
       R.postRender();
       G.events.emit('postrender', R, 0, 0);
     };
+    // The small pictures of the HUD come back from the card (collect in ui3d.js). Fetching one waits until everything asked
+    // of the card before is taken in, so it happens first thing in a page frame and when nothing else is under way.
+    G.events.on('prestep', () => {
+      if (!W.on || !W.ready || W.lost || !W.collect || !W.game || W.game.game !== G) return;
+      crowded();
+      W.collect(fences.length);
+    });
     const gaps = [];
     let before = 0;
     R.preRender = () => {
@@ -2367,8 +2588,9 @@ globalThis.W3 = (() => {
       W.rest--;
       return;
     }
-    // Behind a menu the world only breathes: every other picture is enough and saves the battery.
-    if (W.shown && !W.sync && (game.paused || game.choosing) && (halfRate = !halfRate)) return;
+    // Behind a menu the world only breathes: every other picture is enough and saves the battery (W.hurry: the
+    // HUD still waits for some of its small pictures).
+    if (W.shown && !W.sync && (game.paused || game.choosing) && !W.hurry && (halfRate = !halfRate)) return;
     const now = performance.now(),
       raw = now - (cut.last || now);
     cut.last = now;
@@ -2391,8 +2613,14 @@ globalThis.W3 = (() => {
       if (!syncCamera(game)) return clockStop(clock);
       if (W.takeover && W.takeover()) {
         last = 0;
+        if (++away === 90) {
+          // The last pictures of the island are not needed under the chart: 90 MB on a tablet, made again on the way back.
+          for (const r of [...histRT, ...photos]) r.dispose();
+          histOk = false;
+        }
         return clockStop(clock);
       } // the sea chart is on screen instead of the island (chart3d.js)
+      away = 0;
       const split = W.shown && !W.sync && histOk && W.slices > 1;
       if (split) {
         cut.turn = 0;
@@ -2426,6 +2654,11 @@ globalThis.W3 = (() => {
   function draw1() {
     // Five parts: three of the scene, its light, the temporal pass. The last one puts a new picture on show, so it
     // waits for the last page frame. PLAN: how many parts are done after each.
+    if (cut.turn === 1 && W.late) {
+      const m = W.late;
+      W.late = null;
+      guard(m, 'drawMirror', W);
+    }
     for (const goal = PLAN[cut.of][cut.turn]; cut.done < goal; cut.done++) cut.work.next();
     if (cut.turn < cut.of - 1) return false;
     cut.work = null;
@@ -2455,6 +2688,9 @@ globalThis.W3 = (() => {
     if (!built(slice)) return false;
     stepMood(game, dt);
     lightCount = 0;
+    // Making models and packing them take turns: only one of the two in a picture.
+    const mine = (packTurn = !packTurn) && (packJob || packList.length > 0);
+    W.making = mine;
     for (const m of W.modules) guard(m, 'frame', W, game, uniforms.uTime.value, dt);
     stepLights(game, uniforms.uTime.value, dt);
     if (!W.shown) compileAll();
@@ -2464,8 +2700,8 @@ globalThis.W3 = (() => {
       packStep(400);
     } else {
       if (W.beat === 0 && !packList.length) packFind();
-      packStep(1.2);
-      if (W.trimStep && !packList.length) W.trimStep(1.5);
+      if (mine || !W.making) packStep(1.2);
+      if (W.trimStep && !packList.length && !packJob) W.trimStep(1.5);
     }
     W.stats.calls = W.renderer.info.render.calls;
     W.stats.tris = W.renderer.info.render.triangles;
@@ -2488,6 +2724,10 @@ globalThis.W3 = (() => {
   async function start() {
     const T = (W.T = await import(THREE_URL));
     uniforms.uTurnSnow.value = new T.Vector2();
+    uniforms.uHearth.value = new T.Vector4(0, 0, 0, 0);
+    uniforms.uEvent.value = new T.Vector4(0, 0, 0, 0);
+    uniforms.uShade.value = new T.Vector4(0, 0, 0, 0);
+    uniforms.uSpots.value = [0, 1, 2].map(() => new T.Vector3());
     const el = (W.el = document.createElement('canvas'));
     el.setAttribute('aria-hidden', 'true');
     Object.assign(el.style, {
@@ -2505,6 +2745,7 @@ globalThis.W3 = (() => {
       canvas: el,
       antialias: false,
       alpha: false,
+      depth: false, // only whole pictures are laid on the canvas itself
       stencil: false,
       powerPreference: 'high-performance',
     }));
@@ -2518,7 +2759,7 @@ globalThis.W3 = (() => {
     // Plain screens get a quarter more pixels each way, to smooth what is finer than a pixel, and a scene of at least one pixel
     // a point. Twice as many looked the same beside it and cost twice the time.
     const dpr = window.devicePixelRatio || 1;
-    W.outPr = Math.max(dpr, Math.min(2, dpr * 1.25));
+    W.outPr = W.fullPr = Math.max(dpr, Math.min(2, dpr * 1.25));
     if (W.handheld) {
       SCALES.unshift(0.5, 0.585);
       pace.at += 2;
@@ -2555,6 +2796,7 @@ globalThis.W3 = (() => {
       CLOUD_MAP.stale = true;
       W.maskTex.needsUpdate = true;
       histOk = false;
+      photos[0].of = photos[1].of = null;
       warmList = null;
       fences.length = pace.q.length = pace.free.length = 0;
       pace.ext = null;
@@ -2595,6 +2837,7 @@ globalThis.W3 = (() => {
       season = 1 + (seed % 3);
     BLOCKS = layout.blocks;
     RUINS = layout.ruins;
+    GROUNDS = layout.grounds || new Map();
     const g = {
       isW3Menu: true,
       game: scene.game,

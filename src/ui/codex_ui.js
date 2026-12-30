@@ -1,6 +1,6 @@
 // Two books. The codex: a page for everything you have met, with its live 3D model. The Keeper's Almanac: the perks that embers
 // buy, drawn as three branches, and the list of deeds. Both open from the title, the chart, the pause menu.
-//   CodexUI.open(kind?, id?)    AlmanacUI.open('perks' | 'deeds')
+//   CodexUI.open(kind?, id?, closed?)    AlmanacUI.open('perks' | 'deeds', closed?)     closed: called when the book is shut
 // All content comes through SagaLink. Owner: shell.
 'use strict';
 
@@ -46,7 +46,7 @@ globalThis.CodexUI = (() => {
     tales: 'scroll',
   };
 
-  function open(kind = 'towers', id) {
+  function open(kind = 'towers', id, closed) {
     let chap = kind,
       at = id || null,
       branch = '',
@@ -56,7 +56,10 @@ globalThis.CodexUI = (() => {
     return Shell.open('codex', {
       title: 'Codex',
       focus: '.entry[aria-current=true]',
-      closed: () => globalThis.UI3?.page?.('book', null),
+      closed: () => {
+        globalThis.UI3?.page?.('book', null);
+        closed?.();
+      },
       build: (el, s) => {
         const tales = chap === 'tales',
           list = tales ? SagaLink.tales().map((t) => ({ ...t, name: t.title, seen: true })) : SagaLink.codex(chap);
@@ -211,7 +214,7 @@ globalThis.CodexUI = (() => {
           ),
         );
         if (m && live()) {
-          Object.assign(UI3.cells.book, { key: null, talk: 0, season: 1 }, m(p, branch));
+          Object.assign(UI3.cells.book, { key: null, talk: 0, season: 1, gift: null }, m(p, branch));
           UI3.page('book', cv);
           let x = null;
           cv.addEventListener('pointerdown', (e) => {
@@ -236,7 +239,7 @@ globalThis.CodexUI = (() => {
 
 globalThis.AlmanacUI = (() => {
   const { h, icon, btn } = Shell;
-  function open(tab = 'perks') {
+  function open(tab = 'perks', closed) {
     let at = tab,
       sel = null,
       lit = null;
@@ -244,6 +247,7 @@ globalThis.AlmanacUI = (() => {
     return Shell.open('almanac', {
       title: "The Keeper's Almanac",
       focus: '.perk.can, .perk',
+      closed: () => closed?.(),
       build: (el, s) => {
         const have = SagaLink.embers(),
           perks = SagaLink.perks(),
@@ -278,7 +282,7 @@ globalThis.AlmanacUI = (() => {
         );
         const purse = h(
           'div.purse',
-          { title: 'Every star on every difficulty is one ember' },
+          { title: 'You earn embers with stars, island goals, daily islands and long endless runs' },
           icon('ember'),
           h('b', null, String(have)),
           h('small', null, have === 1 ? 'ember to spend' : 'embers to spend'),

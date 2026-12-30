@@ -1597,8 +1597,8 @@
     build: { base: 1, drift: 1, melody: 0.8 },
     wave: { base: 1, rhythm: 1, melody: 0.9 },
     waveMid: { base: 0.92, rhythm: 1, melody: 0.9, counter: 0.8 },
-    waveHi: { base: 0.8, rhythm: 0.95, melody: 0.88, counter: 0.8, tension: 1 },
-    wavePeak: { base: 0.76, rhythm: 0.92, melody: 0.88, counter: 0.8, tension: 1, drums: 0.6 },
+    waveHi: { base: 0.8, rhythm: 0.95, melody: 0.94, counter: 0.85, tension: 1 },
+    wavePeak: { base: 0.74, rhythm: 0.95, melody: 1, counter: 0.9, tension: 1, drums: 0.8 },
     boss: { base: 0.84, rhythm: 0.85, melody: 0.9, tension: 0.55, drums: 0.6 },
     boss2: { base: 0.78, rhythm: 0.9, melody: 0.9, counter: 0.8, tension: 0.85, drums: 0.8 },
     boss3: { base: 0.76, rhythm: 0.92, melody: 0.9, counter: 0.6, tension: 1, drums: 0.95, shadow: 0.8 },
@@ -1798,6 +1798,12 @@
     }
   }
   Engine.prototype = {
+    // 0 (building) .. 1 (the thick of a fight): less low middle, more of what sings.
+    lift(x, now) {
+      this.warm.gain.setTargetAtTime(-2 - 4.5 * x, now, 1.2);
+      this.air.gain.setTargetAtTime(4 + 0.8 * x, now, 1.2);
+      this.busIn.gain.setTargetAtTime(1 + 0.2 * x, now, 1.2); // what the low middle gave up in level
+    },
     connectOut(out) {
       if (!out || out === this.out) return;
       try {
@@ -2406,11 +2412,38 @@
       this.hooked = true;
       const unlock = () => {
         this.unlocked = true;
-        const c = this.c;
-        if (c && c.state === 'suspended' && !this.hidden) c.resume().catch(() => {});
+        if (!this.hidden) this.wake();
       };
-      for (const ev of ['pointerdown', 'keydown', 'touchstart']) document.addEventListener(ev, unlock, true);
+      // Safari counts the end of a touch as a gesture, not its start.
+      for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
+        document.addEventListener(ev, unlock, { capture: true, passive: true });
       document.addEventListener('visibilitychange', () => this.setHidden(!!document.hidden));
+      if (typeof window === 'undefined' || !window.addEventListener) return;
+      // Back from the page cache, or from another app that never hid the page (split view, a call banner).
+      window.addEventListener('pageshow', () => this.setHidden(!!document.hidden));
+      window.addEventListener('focus', () => !this.hidden && this.unlocked && this.wake());
+    },
+    // Gets the context running again, whatever stopped it: 'suspended' everywhere, 'interrupted' on iOS (a call, the
+    // lock screen, another app). Some iPads also come back 'running' with a clock that stands still; that one is
+    // suspended and resumed, which starts it.
+    wake() {
+      const c = this.c;
+      if (!c || !c.resume || c.state === 'closed') return;
+      const go = () => {
+        try {
+          c.resume()?.catch?.(() => {});
+        } catch (e) {
+          /* the next touch tries again */
+        }
+      };
+      if (c.state !== 'running') return go();
+      if (this.checking || !c.suspend || this.manual) return;
+      const t = c.currentTime;
+      this.checking = setTimeout(() => {
+        this.checking = 0;
+        if (this.hidden || c.state !== 'running' || c.currentTime !== t) return;
+        c.suspend().then(go, go);
+      }, 400);
     },
     setHidden(hidden) {
       const c = this.c;
@@ -2425,7 +2458,7 @@
           if (this.hidden && c.state === 'running' && c.suspend) c.suspend().catch(() => {});
         }, 320);
       } else {
-        if (c.state === 'suspended' && c.resume) c.resume().catch(() => {});
+        this.wake();
         this.levels(true);
       }
     },
@@ -2750,7 +2783,7 @@
       this.applyStems();
     },
     // Intensity 0..1 (smoothed by the director). In a wave it brings in the counter-melody, then the tension stem, then
-    // the frame drum, each with hysteresis, and it opens the top lowpass from 3.8 kHz toward 5.4 kHz.
+    // the frame drum, each with hysteresis, and it opens the top lowpass from 3.6 kHz toward 4.6 kHz (more only sharpens the plucks).
     setIntensity(I) {
       this.I = clamp(I, 0, 1);
       const on = [0.15, 0.35, 0.62],
@@ -2763,11 +2796,18 @@
         if (this.phase === 'wave') this.applyStems();
       }
       if (this.eng) {
-        const want =
-          this.phase === 'wave' || this.phase === 'boss' ? (this.danger ? 3400 : 3800) + 1600 * this.I : 3600;
+        const fight = this.phase === 'wave' || this.phase === 'boss';
+        const want = fight ? (this.danger ? 3400 : 3600) + 1000 * this.I : 3600;
         if (Math.abs(want - (this.topWant || 0)) > 120) {
           this.topWant = want;
           this.eng.top.frequency.setTargetAtTime(want, this.c.currentTime, 0.6);
+        }
+        // The low strings and drums of a fight would make it duller than the quiet before it. So the low middle makes
+        // room and the tune comes forward: at once a little, and more the thicker the fight.
+        const lift = !fight ? 0 : this.phase === 'boss' ? 0.6 + 0.2 * (this.bossStage - 1) : 0.4 + 0.6 * this.I;
+        if (Math.abs(lift - (this.liftWant || 0)) > 0.04) {
+          this.liftWant = lift;
+          this.eng.lift(lift, this.c.currentTime);
         }
       }
     },
@@ -2982,7 +3022,7 @@
     const playPhase = (e, key, phase, secs, stingers) => {
       const song = songFor(key),
         p = e.addPlayer(song, 0.05, PHASES[phase], 0);
-      e.top.frequency.value = phase === 'build' || key.scene ? 3600 : 5400;
+      e.top.frequency.value = phase === 'build' || key.scene ? 3600 : 4600;
       e.pump(0, secs, null);
       for (const [kind, at] of stingers || []) {
         // with the loop stepping back under each one, as Music.stinger does

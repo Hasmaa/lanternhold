@@ -127,6 +127,7 @@
     'phoenix.start': ['fire_c4', 3],
     'sky.burst': ['lightning_b4', 2],
     'nightshade.burst': ['fall_slime', 0],
+    'tinder.burst': ['react_overload', -7],
     'iceburst.burst': ['react_shatter', 0],
   };
   const bossId = (e) => {
@@ -222,6 +223,8 @@
         healAt: -1e9,
         arcAt: -1e9,
         leakAt: -1e9,
+        startLives: this.lives || 20,
+        low: false,
         coinQ: [],
         coinAt: -1e9,
         riders: [], // long sounds that move with a foe: { v, e }
@@ -247,6 +250,10 @@
       });
       this.listen('td:heal', this.audHeal);
       this.listen('td:leak', () => {
+        // The life that brings the keep into danger is followed by a warning, once; it can come again after a recovery.
+        const low = this.lives > 0 && !!globalThis.musicDanger?.(this.lives, this.maxLives || st.startLives, st.low);
+        if (low && !st.low) S.cue('lives_low', { when: this.audSoon(0.75) });
+        st.low = low;
         // one bell for a group that gets out together
         const now = this.gameTime || 0;
         if (now - st.leakAt < 350) return;
@@ -257,7 +264,16 @@
       this.listen('td:waveStart', this.audWaveStart);
       this.listen('td:waveClear', (p) => {
         if (p && p.final) return; // td:end resolves the last wave
+        if (p && p.called) {
+          // The next wave was called while foes still walk: after its drums a quick call, and the coins it paid.
+          S.cue('wave_call', { when: this.audSoon(0.5) });
+          S.arp('coin', 3, { base: 62, gap: 0.075, db: -1, pan: -0.35, when: this.audSoon(0.8) });
+          return;
+        }
         S.cue('wave_clear');
+        // The bonus lands in the purse: coins up the chord, one more for each flawless wave in a row (3 to 5).
+        const run = p && p.flawless ? Math.min(2, Math.max(0, (p.streak || 1) - 1)) : 0;
+        S.arp('coin', 3 + run, { base: 62, gap: 0.075, db: -1, pan: -0.35, when: this.audSoon(0.3) });
         if (!musicStingers()) S.cadence({ flawless: !!(p && p.flawless) });
       });
       this.listen('td:build', (p) => {
@@ -286,14 +302,41 @@
       this.listen('td:merge', (p) => {
         const t = p && (p.result || p.a || p.b);
         if (!t) return;
-        S.cue('merge', posOpts(t.x, t.y));
+        S.cue('merge', posOpts(t.x, t.y, 0, { when: this.audSoon(0.35) })); // it strikes when the second tower lands
         st.mergeAt = this.gameTime || 0;
         const sig = sigId(t); // then the new weapon says its name
-        if (sig) S.cue(sig, posOpts(t.x, t.y, 4, { cat: 'reaction', when: this.audSoon(0.24) }));
+        if (sig) S.cue(sig, posOpts(t.x, t.y, 4, { cat: 'reaction', when: this.audSoon(0.75) }));
       });
       this.listen('td:repair', (p) => {
         S.cue('repair', p && p.o ? posOpts(p.o.x, p.o.y) : NO);
       });
+      // The islands' own moments, in step with src/world3d/island_events.js, which calls audVent as the ground begins to split.
+      const EVENT = {
+          tide: ['tide_in', 'tide_out'],
+          vent: ['erupt_wake', 'vent_open', 'vent_burst'],
+          soil: ['roots_run'],
+          plinth: ['dark_sweep'],
+        },
+        ground = this.grounds && this.grounds[0] && this.grounds[0].kind;
+      if (EVENT[ground]) S.prefetch(EVENT[ground]);
+      this.listen('td:tide', ({ high }) =>
+        S.cue(high ? 'tide_in' : 'tide_out', { pan: high ? 0.5 : -0.4, panTo: high ? -0.4 : 0.5, db: -1 }),
+      );
+      this.listen('td:erupt', ({ on }) => {
+        if (on) S.cue('erupt_wake', { pan: -0.35, db: 0 });
+      });
+      this.audVent = (o) => S.cue('vent_open', posOpts(o.x, o.y, -7));
+      this.listen('td:vent', ({ o }) => S.cue('vent_burst', posOpts(o.x, o.y, 3, { vel: 0.8 })));
+      this.listen('td:waveClear', (p) => {
+        if (ground !== 'soil' || !this.grounds.some((o) => this.towerAt(o.c, o.r))) return;
+        S.cue('roots_run', { db: p && p.wave % 3 === 2 ? -4 : -8, when: this.audSoon(0.35) });
+      });
+      this.listen('td:waveStart', ({ wave }) => {
+        if (ground === 'plinth' && wave > 3 && wave % 3 === 2) S.cue('dark_sweep', { pan: -0.4, panTo: 0.4, db: -2 });
+      });
+      this.listen('td:dare', ({ on }) => S.cue(on ? 'rank' : 'sell', { db: -8 }));
+      this.listen('td:purse', ({ e }) => S.cue('sell', posOpts(e.x, e.y, -3)));
+      this.listen('td:grow', ({ t }) => S.cue('rank', posOpts(t.x, t.y, -10, { when: this.audSoon(1.2) }))); // when the light gets there
       this.listen('td:ruinShot', ({ o, e, ms }) => {
         S.cue('cannon_shot', posOpts(o.x, o.y, -5));
         st.eDue.set(e, (this.gameTime || 0) + ms);
@@ -309,26 +352,37 @@
       this.listen('td:bossCast', (p) => {
         // the wind-up swells for exactly as long as the player has to answer it
         if (!p || !p.e) return;
-        this.audRide(
-          S.cue(
-            bossCue(p.e, 'cast'),
-            posOpts(p.e.x, p.e.y, 0, { follow: true, hit: (p.ms || 1200) / 1000 / Math.max(1, this.speed || 1) }),
-          ),
-          p.e,
+        const v = S.cue(
+          bossCue(p.e, 'cast'),
+          posOpts(p.e.x, p.e.y, 0, {
+            follow: true,
+            hit: (p.ms || 1200) / 1000 / Math.max(1, (this.castSpeed ? this.castSpeed(p.e) : this.speed) || 1),
+          }),
         );
+        st.windUp = { e: p.e, v };
+        this.audRide(v, p.e);
       });
       this.listen('td:bossSpell', (p) => {
         if (!p || !p.e) return;
         const x = typeof p.x === 'number' ? p.x : p.e.x,
           y = typeof p.y === 'number' ? p.y : p.e.y;
         if (p.fizzled) {
-          S.cue('silence_end', posOpts(x, y, -2));
+          if (!p.broken) S.cue('silence_end', posOpts(x, y, -2));
           return;
         }
         S.cue(bossCue(p.e, 'spell'), posOpts(x, y));
         const layer = SPELL_LAYER[p.spell];
         if (layer && !(st.quietedBy === p.e && (this.gameTime || 0) - st.silenceAt < 300))
           S.cue(layer, posOpts(x, y, -3, { cat: 'reaction', when: this.audSoon(0.09) }));
+      });
+      // The player answers his spell: a tick for every tower that counts, then the break.
+      this.listen('td:bossAnswer', ({ t, n }) =>
+        S.cue('boss_tick', posOpts(t.x, t.y, 0, { semis: [0, 2, 4, 7, 9, 12, 14][Math.min(6, n - 1)] })),
+      );
+      this.listen('td:cut', ({ t }) => S.cue('root_snip', posOpts(t.x, t.y, 0)));
+      this.listen('td:bossBreak', ({ e }) => {
+        if (st.windUp && st.windUp.e === e) st.windUp.v?.stop?.(); // the swell towards a blow that will not come
+        S.cue('boss_break', posOpts(e.x, e.y));
       });
       this.listen('td:bossPhase', (p) => {
         if (p && p.e) {
@@ -429,6 +483,7 @@
         S.ui(on ? 'close' : 'open', { db: -3 });
       });
       this.listen('td:seasonTurn', () => {
+        if (this.over) return; // the fanfare has this moment
         S.cue('season_turn', { pan: -0.55, panTo: 0.55, db: 3 });
       }); // it crosses the island from the left, as the picture does
       this.listen('td:speed', (p) => {
@@ -669,7 +724,9 @@
       st.masteredAt = now;
       Sfx.prefetch(Sfx.shotId(t));
       Sfx.cue('mastery', posOpts(t.x, t.y));
-      Sfx.arp('mallet', 5, posOpts(t.x, t.y, -6, { cat: 'action', base: 62, gap: 0.1, when: this.audSoon(0.2) }));
+      // The tower lands after 0.7 s (towers.js): the notes climb from there, and then the new weapon says its name.
+      Sfx.arp('mallet', 5, posOpts(t.x, t.y, -6, { cat: 'action', base: 62, gap: 0.08, when: this.audSoon(0.72) }));
+      Sfx.cue(Sfx.shotId(t), posOpts(t.x, t.y, 2, { when: this.audSoon(1.15) }));
     },
     // Rewards wait their turn: three at once are heard one after the other (and a fourth is left to the eye).
     audToast(id) {

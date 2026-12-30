@@ -56,7 +56,9 @@ globalThis.TitleUI = (() => {
       build: (el) => {
         const saved = SagaLink.saved(),
           fresh = SagaLink.fresh(),
-          nx = SagaLink.island(SagaLink.next()),
+          after = SagaLink.after(),
+          nx = SagaLink.island(after ? after.island : SagaLink.next()),
+          nd = after ? after.difficulty : SagaLink.lastDifficulty(),
           day = SagaLink.daily(),
           end = SagaLink.endless(),
           stars = SagaLink.totalStars(),
@@ -77,23 +79,24 @@ globalThis.TitleUI = (() => {
                 cue: 'confirm',
                 sub: 'The first island, Hearthrock',
               })
-            : btn('Continue', () => U.go({ mode: 'campaign', island: nx.id, difficulty: SagaLink.lastDifficulty() }), {
+            : btn('Continue', () => U.go({ mode: 'campaign', island: nx.id, difficulty: nd }), {
                 icon: 'play',
                 cls: 'gold big',
                 go: true,
                 cue: 'confirm',
-                sub: nx.stars ? `${nx.name} again` : `Next: ${nx.name}`,
+                sub: after ? `${nx.name} on ${dif(nd)}` : nx.stars ? `${nx.name} again` : `Next: ${nx.name}`,
               });
-        const mode = (name, ic, sub, off, fn) =>
-            btn(name, fn, { icon: off ? 'lock' : ic, sub, off, cls: 'mode', cue: 'click' }),
+        const mode = (name, ic, sub, off, fn, tag) => {
+            const b = btn(name, fn, { icon: off ? 'lock' : ic, sub, off, cls: 'mode', cue: 'click' });
+            if (tag) b.append(h('i.tag', null, tag));
+            return b;
+          },
           endBest = Math.max(0, ...Object.values(end.best).map((b) => (b ? b.wave : 0)));
         el.append(
           h(
             'p.tagline',
             null,
-            line
-              ? [h('q', null, line.text), h('small', null, line.name)]
-              : 'Guard the lantern. Keep the seasons turning.',
+            line ? [h('q', null, line.text), h('small', null, line.name)] : 'Build towers. Keep the lantern lit.',
           ),
           h(
             'nav.menu',
@@ -113,9 +116,10 @@ globalThis.TitleUI = (() => {
               mode(
                 'Daily',
                 'sun',
-                !day.open ? 'After Hearthrock' : day.record ? `Today: ${day.record.score}` : `Today: ${day.name}`,
+                !day.open ? 'After Hearthrock' : day.record ? `Best today: ${day.record.score}` : day.name,
                 !day.open,
                 () => U.chart({ mode: 'daily' }),
+                day.open && !day.record && 'New',
               ),
             ),
             h(
@@ -124,7 +128,7 @@ globalThis.TitleUI = (() => {
               btn('Codex', () => CodexUI.open(), { icon: 'book', cls: 'plain', cue: 'none' }),
               btn('Almanac', () => AlmanacUI.open(), {
                 icon: 'ember',
-                cls: 'plain',
+                cls: `plain alm ${SagaLink.perks().some((p) => p.can) ? 'can' : ''}`,
                 cue: 'none',
                 key: SagaLink.embers() ? String(SagaLink.embers()) : null,
               }),

@@ -139,9 +139,31 @@ Object.assign(IsoGame.prototype, {
   dockLayout() {
     const types = this.dockTypes(),
       dials = this.abilityIds(),
-      n = types.length,
-      narrow = LW < 1010,
-      pitch = narrow ? 53 : 58,
+      n = types.length;
+    if (UPRIGHT) {
+      // Two rows: the wave button and the dials, and under them the towers across the whole width. y is the top of both.
+      const tray = dials.length ? dials.length * 58 + 10 : 0,
+        card = Math.min(92, Math.floor((LW - 16 - 12 - (n - 1) * 4) / n)),
+        w = card * n + (n - 1) * 4 + 12;
+      return {
+        types,
+        dials,
+        x: Math.round((LW - w) / 2),
+        y: LH - 154,
+        w,
+        h: 62,
+        cardY: LH - 86,
+        cardH: 80,
+        card,
+        gap: 4,
+        stack: true,
+        pitch: 58,
+        trayX: LW - 8 - tray,
+        trayW: tray,
+      };
+    }
+    const narrow = LW < 1010,
+      pitch = narrow ? Math.max(53, Math.min(58, Math.ceil(fingerPx()))) : 58,
       side = narrow ? 8 : 12,
       gap = 4;
     const tray = dials.length ? dials.length * pitch + 10 : 0,
@@ -151,13 +173,28 @@ Object.assign(IsoGame.prototype, {
       h = stack ? 74 : 60,
       w = card * n + (n - 1) * gap + 12,
       x = Math.round((LW - w - (tray ? tray + 8 : 0)) / 2);
-    return { types, dials, x, y: LH - h - 6, w, h, card, gap, stack, pitch, trayX: x + w + 8, trayW: tray };
+    return {
+      types,
+      dials,
+      x,
+      y: LH - h - 6,
+      cardY: LH - h - 6,
+      cardH: h,
+      w,
+      h,
+      card,
+      gap,
+      stack,
+      pitch,
+      trayX: x + w + 8,
+      trayW: tray,
+    };
   },
 
   // The middle of the part of the screen that the upgrade panel leaves free, for banners.
   freeCx() {
     const q = this.uiRects && this.uiRects.tower;
-    if (!q) return LW / 2;
+    if (!q || UPRIGHT) return LW / 2;
     const left = q.x,
       right = LW - q.x - q.w;
     return Math.round(
@@ -176,6 +213,8 @@ Object.assign(IsoGame.prototype, {
     this.lateUI = [];
     this.settingsBtn = null;
     this.boonOpen = null;
+    this.deal = []; // work for the next frames, one piece each
+    this.prep = []; // pictures painted ahead of time, see flushUI
     this.numFont = undefined;
     this.numbers = null;
     const kb = this.input.keyboard,
@@ -201,10 +240,11 @@ Object.assign(IsoGame.prototype, {
       kb.on = on;
     }
     this.hudObjs = this.children && this.children.list ? this.children.list.filter((o) => !had.has(o)) : [];
+    if (this.live) this.prep.push(...this.boonPictures(), ...this.bossPictures());
   },
 
   // The window changed size (boot.js): same run, new layout. px was the old screen scale.
-  relayout(px) {
+  relayout(px, turned) {
     const cam = this.cameras.main,
       mid = cam.midPoint,
       cx = mid.x,
@@ -229,13 +269,15 @@ Object.assign(IsoGame.prototype, {
     this.camGoal = this.camGlide = this.camTrip = null;
     this.tileLabel = null;
     cam.setSize(W, H).setZoom((cam.zoom * PX) / px);
-    this.camLimits = { min: 0.7 * PX, max: 2.2 * PX };
+    this.setCamLimits();
     cam.centerOn(cx, cy);
     if (this.uiCam) this.uiCam.setSize(W, H).setZoom(PX);
     this.buildInterface();
     this.panelKey = '';
     this.refreshHud();
     this.refreshPanel();
+    this.camBack = null;
+    if (turned) this.resetView(); // the phone was turned: the other layout has its own view
     if (this.over && this.endArgs) this.showEndScreen(this.endArgs, true);
     if (offer && this.openBoons) this.openBoons(offer, true);
     this.events.emit('td:resize', { width: LW, height: LH, scale: PX });
@@ -243,54 +285,62 @@ Object.assign(IsoGame.prototype, {
 
   // ---------- top bar ----------
   buildHud() {
-    const s = hudSlots();
+    const s = hudSlots(this.abilityIds().length),
+      dx = UPRIGHT ? -6 : 0; // the board stands closer to the edge there
     this.live = !this.rehearsal && W3.on && typeof UI3 !== 'undefined' && UI3.begin(this, 'game');
     this.hudSeen = {}; // a new run writes every counter again
     // Status (left): gold, lives and wave on one board. The flying coins land near x 64 (coinTarget in fx.js).
-    UIK.wood(this, 12, 7, 250, 42, 14, { rivets: false }, 650);
-    this.uiRect('status', 12, 7, 250, 42);
+    UIK.wood(this, 12 + dx, 7, 250, 42, 14, { rivets: false }, 650);
+    this.uiRect('status', 12 + dx, 7, 250, 42);
     const stat = (icon, x, color) => {
       this.hudIcons[icon] = UIK.icon(this, icon, x, 28, 22, 660);
       return UIK.text(this, x + 17, 28, '', 19, { bold: true, color, origin: [0, 0.5], depth: 660 });
     };
     this.hudIcons = {};
     this.hudVals = {
-      gold: stat('coin', 33, UI.accent),
-      lives: stat('heart', 131, UI.ink),
-      wave: stat('flag', 195, UI.ink),
+      gold: stat('coin', 33 + dx, UI.accent),
+      lives: stat('heart', 131 + dx, UI.ink),
+      wave: stat('flag', 195 + dx, UI.ink),
     };
     this.hud3D = {
-      coin: this.live3D('coin', 33, 28, [this.hudIcons.coin]),
-      heart: this.live3D('heart', 131, 28, [this.hudIcons.heart]),
-      flag: this.live3D('flag', 195, 28, [this.hudIcons.flag]),
+      coin: this.live3D('coin', 33 + dx, 28, [this.hudIcons.coin]),
+      heart: this.live3D('heart', 131 + dx, 28, [this.hudIcons.heart]),
+      flag: this.live3D('flag', 195 + dx, 28, [this.hudIcons.flag]),
     };
-    for (const x of [113, 177]) this.add.rectangle(x, 28, 1, 20, 0xe8c078, 0.3).setDepth(655);
-    this.helpBtn = this.makeButton(s.help.x, 8, '', () => this.toggleHelp(), 660, {
+    for (const x of [113, 177]) this.add.rectangle(x + dx, 28, 1, 20, 0xe8c078, 0.3).setDepth(655);
+    this.helpBtn = this.makeButton(s.help.x, s.y || 8, '', () => this.toggleHelp(), 660, {
       w: s.help.w,
+      h: s.h,
+      room: s.room,
       icon: 'help',
       hint: 'Help  [H]',
     });
     // Actions (right): start wave is primary; speed, auto-start, pause and settings follow.
     this.btnWave = this.makeButton(
       s.start.x,
-      8,
+      s.start.y || 8,
       'Start wave',
       () => {
-        if (!this.uiBusy()) this.startWave();
+        if (!this.uiBusy()) this.askWave();
       },
       660,
-      { w: s.start.w, tone: 'primary', key: 'Space' },
+      { w: s.start.w, h: s.start.h, tone: 'primary', key: noKeys() ? '' : 'Space', room: [4, 8, 4, UPRIGHT ? 0 : 10] },
     );
-    this.uiRect('help', s.help.x, 8, s.help.w, 40);
-    this.uiRect('actions', s.start.x, 8, LW - s.start.x, 40);
+    if (UPRIGHT) {
+      this.uiRect('actions', s.help.x, 0, LW - s.help.x, HUD_H - 6);
+      this.uiRect('start', s.start.x, s.start.y, s.start.w, s.start.h);
+    } else {
+      this.uiRect('help', s.help.x, 8, s.help.w, 40);
+      this.uiRect('actions', s.start.x, 8, LW - s.start.x, 40);
+    }
     this.hint = null;
   },
 
   // ---------- dock ----------
   buildPanel() {
     const D = (this.dock = this.dockLayout());
-    this.panelGfx = UIK.wood(this, D.x, D.y, D.w, D.h, 16, { rivets: false }, 690);
-    this.uiRect('dock', D.x, D.y, D.w, D.h);
+    this.panelGfx = UIK.wood(this, D.x, D.cardY, D.w, D.cardH, 16, { rivets: false }, 690);
+    this.uiRect('dock', D.x, D.cardY, D.w, D.cardH);
     if (D.trayW) {
       UIK.wood(this, D.trayX, D.y, D.trayW, D.h, 16, { rivets: false }, 690);
       this.uiRect('dials', D.trayX, D.y, D.trayW, D.h);
@@ -302,9 +352,9 @@ Object.assign(IsoGame.prototype, {
       this.towerButtons[type] = this.makeTowerCard(
         type,
         D.x + 6 + i * (D.card + D.gap),
-        D.y + 5,
+        D.cardY + 5,
         D.card,
-        D.h - 10,
+        D.cardH - 10,
         D.stack,
       );
     });
@@ -332,23 +382,35 @@ Object.assign(IsoGame.prototype, {
     const back = this.add.image(x + w / 2, y + h / 2, skin('rest', false)).setScale(1 / PX);
     const light = UIK.glow(this, px, y + (stack ? 20 : 27), 60, 56, def.color).setAlpha(0.3);
     const art = this.towerMini(type, px, y + (stack ? 34 : h - 9), stack ? 0.5 : 0.62);
-    const name = UIK.text(this, stack ? px : tx, stack ? y + 40 : y + 16, def.name, stack ? 11 : 12, {
+    const name = UIK.text(this, stack ? px : tx, stack ? y + (UPRIGHT ? 45 : 40) : y + 16, def.name, stack ? 11 : 12, {
       bold: true,
       origin: stack ? 0.5 : [0, 0.5],
     });
-    const cost = UIK.text(this, 0, stack ? y + 54 : y + 34, String(def.cost), 13, {
-      bold: true,
-      color: UI.accent,
-      origin: [0, 0.5],
-    });
+    const cy = stack ? y + (UPRIGHT ? 59 : 54) : y + 34,
+      cost = UIK.text(this, 0, cy, String(def.cost), 13, { bold: true, color: UI.accent, origin: [0, 0.5] });
+    if (UPRIGHT) this.fitText?.(name, w - 3);
     const cw = Number(cost.width) || 20,
       cx0 = stack ? px - (cw + 16) / 2 : tx;
-    const coin = UIK.icon(this, 'coin', cx0 + 6, stack ? y + 54 : y + 34, 12, 0);
+    const coin = UIK.icon(this, 'coin', cx0 + 6, cy, 12, 0);
     cost.setX(cx0 + 15);
     const cap = UIK.key(this, stack ? x + 11 : x + w - 12, stack ? y + 11 : y + 36, String(num), 0);
-    const zone = this.add.zone(x, y, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
+    if (noKeys()) for (const o of [cap.img, cap.text]) o.setVisible(false); // no keyboard there
+    // For a finger the card reaches down to the edge of the screen.
+    const z = fingerBox(x, y, w, h, [2, 5, 2, LH - y - h]),
+      zone = this.add.zone(z.x, z.y, z.w, z.h).setOrigin(0).setInteractive({ useHandCursor: true });
     box.add([back, light, art, name, coin, cost, cap.img, cap.text, zone]);
     if (stack) for (const o of [cap.img, cap.text]) o.setScale(o.scaleX * 0.88);
+    // Unlocked and never built: it says so until the first one stands.
+    if (globalThis.Profile && Run.mode === 'campaign' && num > 4 && !Profile.seen.towers[type]) {
+      const tag = [
+        this.add.rectangle(x + w - 17, y + 1, 34, 15, 0xb6e07a).setStrokeStyle(1.5, 0x4a6a22),
+        UIK.text(this, x + w - 17, y + 1, 'NEW', 10, { bold: true, color: '#2f4a12', origin: [0.5, 0.5] }),
+      ];
+      box.add(tag);
+      this.listen('td:build', ({ t }) => {
+        if (t.key === type) for (const o of tag) o.setVisible(false);
+      });
+    }
     const st = { selected: false, afford: true, hover: false, press: false, key: '', lift: 0 };
     const cell = this.live3D('card_' + type, px, stack ? y + 12 : y + h - 38, [art, light], box, 0, 3);
     if (cell) cell.img.setScale(cell.img.scaleX * (stack ? 0.74 : tight ? 0.86 : 0.93));
@@ -438,6 +500,7 @@ Object.assign(IsoGame.prototype, {
 
   // The card above the dock: the tower large and alive, what it is for, and what it cannot do. Made once per tower.
   showTowerCard(type, cx) {
+    if (this.newcomer?.() && !this.towers.length) type = null; // Lumen is teaching how to build; the numbers come with the second tower
     const C = this.towerCards,
       was = this.cardOf;
     this.cardOf = type || '';
@@ -522,6 +585,7 @@ Object.assign(IsoGame.prototype, {
         coin = put(UIK.icon(this, 'coin', w - 50, 21, 16, 0)),
         cap = UIK.key(this, 25, 27, String(TOWER_ORDER.indexOf(type) + 1), 0);
       box.add([cap.img, cap.text]);
+      if (noKeys()) for (const o of [cap.img, cap.text]) o.setVisible(false);
       const art = this.towerMini(type, 58, 104, 0.95);
       box.add(art);
       c = C[type] = { box, w, h, art, money, coin, short: null };
@@ -647,6 +711,7 @@ Object.assign(IsoGame.prototype, {
       this.hint = null;
     }
     if (!text) return;
+    if (noKeys()) text = text.replace(/ +\[\w+\]/, ''); // no keys to name
     const cut = text.indexOf('\n'),
       P = UIK.PAPER,
       head = cut < 0 ? text : text.slice(0, cut),
@@ -669,28 +734,37 @@ Object.assign(IsoGame.prototype, {
 
   // ---------- speed, pause, abilities ----------
   buildSpeedControls() {
-    const s = hudSlots(),
+    const s = hudSlots(this.dock.dials.length),
       D = this.dock,
+      y = s.y || 8,
       kb = this.input.keyboard;
-    this.speedBtn = this.makeButton(s.speed.x, 8, 'x1', () => this.toggleSpeed(), 660, {
+    this.speedBtn = this.makeButton(s.speed.x, s.speed.y || y, 'x1', () => this.toggleSpeed(), 660, {
       w: s.speed.w,
+      h: s.h,
+      room: s.room,
       size: 17,
       hint: 'Game speed: x1, x2, x3  [V]',
     });
-    this.autoBtn = this.makeButton(s.auto.x, 8, '', () => this.toggleAuto(), 660, {
+    this.autoBtn = this.makeButton(s.auto.x, s.auto.y || y, '', () => this.toggleAuto(), 660, {
       w: s.auto.w,
+      h: s.h,
+      room: s.room,
       icon: 'auto',
       iconSize: 21,
       hint: 'Start waves automatically  [A]',
     });
-    this.pauseBtn = this.makeButton(s.pause.x, 8, '', () => this.togglePause(), 660, {
+    this.pauseBtn = this.makeButton(s.pause.x, y, '', () => this.togglePause(), 660, {
       w: s.pause.w,
+      h: s.h,
+      room: s.room,
       icon: 'pause',
       hint: 'Pause  [P]',
     });
     if (!this.settingsBtn)
-      this.settingsBtn = this.makeButton(s.settings.x, 8, '', () => this.toggleSettings(!this.settingsOpen), 660, {
+      this.settingsBtn = this.makeButton(s.settings.x, y, '', () => this.toggleSettings(!this.settingsOpen), 660, {
         w: s.settings.w,
+        h: s.h,
+        room: s.room,
         icon: 'gear',
         hint: 'Settings  [S]',
       });
@@ -701,7 +775,7 @@ Object.assign(IsoGame.prototype, {
     this.dials = {};
     D.dials.forEach((id, i) => {
       const a = ABILITY_UI.find((q) => q.id === id);
-      this.dials[id] = this.makeDial(D.trayX + 5 + D.pitch * (i + 0.5), D.y + D.h / 2 - 3, a, () =>
+      this.dials[id] = this.makeDial(D.trayX + 5 + D.pitch * (i + 0.5), D.y + D.h / 2 - (UPRIGHT ? 0 : 3), a, () =>
         this.pressAbility(id),
       );
       kb.on('keydown-' + a.key, (ev) => {
@@ -712,7 +786,8 @@ Object.assign(IsoGame.prototype, {
     this.novaHud = this.dials.nova;
   },
 
-  // A round ability button. set(cd, armed) shows the cooldown as a closing pie and the seconds left.
+  // A round ability button. set(cd, armed, call) shows the cooldown as a closing pie and the seconds left. call: it would break
+  // the spell a boss is winding up, so it asks to be pressed.
   makeDial(x, y, a, cb) {
     const { id: icon, color, key } = a,
       R = 25,
@@ -775,7 +850,9 @@ Object.assign(IsoGame.prototype, {
       pie = this.add.graphics();
     const sec = UIK.text(this, 0, 0, '', 17, { bold: true, origin: 0.5 }).setShadow(0, 1, '#1a0f06', 4 * PX);
     const cap = UIK.key(this, 0, 23, key, 0);
-    const zone = this.add.zone(0, 0, 54, 54).setInteractive({ useHandCursor: true });
+    if (noKeys()) for (const o of [cap.img, cap.text]) o.setVisible(false);
+    const F = Math.max(54, fingerPx()),
+      zone = this.add.zone(0, 0, Math.min(F, this.dock.pitch), F).setInteractive({ useHandCursor: true });
     box.add([back, pic, pie, ring, sec, cap.img, cap.text, zone]);
     const cell = this.live3D(icon, 0, 0, [pic, ring, pie], box, 0, 1);
     const st = { step: -1, s: '', max: 1, last: 0, armed: null };
@@ -799,14 +876,14 @@ Object.assign(IsoGame.prototype, {
     zone.on('pointerup', () => size(1.06, 90));
     return {
       box,
-      set: (cd, armed) => {
+      set: (cd, armed, call) => {
         if (cd > st.last + 500) st.max = cd; // a new cooldown started
         const ready = cd <= 0,
           step = Math.ceil((cd / st.max) * 120),
           s = ready ? '' : String(Math.ceil(cd / 1000));
         if (cell) {
           cell.fill = ready ? 1 : 1 - cd / st.max;
-          cell.armed = armed;
+          cell.armed = armed || (call && ready);
         }
         if (step !== st.step) {
           if (ready && st.step > 0 && !this.reduced()) {
@@ -827,11 +904,24 @@ Object.assign(IsoGame.prototype, {
           sec.setText(s);
           UIK.snap(sec, 0, 0);
         }
-        const look = armed ? 2 : ready ? 1 : 0;
+        const look = armed ? 2 : ready ? (call ? 3 : 1) : 0;
         if (look !== st.armed) {
+          if (st.armed === 3) {
+            if (this.tweens) this.tweens.killTweensOf(box);
+            size(1, 120);
+          }
           st.armed = look;
           if (this.tweens) this.tweens.killTweensOf(ring);
-          ring.setScale(1 / PX).setAlpha([0, 0.55, 1][look]);
+          ring.setScale(1 / PX).setAlpha([0, 0.55, 1, 1][look]);
+          if (look === 3 && this.tweens && !this.reduced())
+            this.tweens.add({
+              targets: box,
+              scale: 1.16,
+              duration: 260,
+              yoyo: true,
+              repeat: -1,
+              ease: 'Sine.easeInOut',
+            });
           if (look === 2 && this.tweens)
             this.tweens.add({
               targets: ring,
@@ -856,8 +946,12 @@ Object.assign(IsoGame.prototype, {
   toggleAuto() {
     autoWave = !autoWave;
     saveSettings();
-    // Switched on between two waves: the countdown starts now. Switched off: it stops.
-    if (!autoWave) this.autoStartAt = undefined;
+    // Switched on between two waves: the countdown starts now. Switched off: it stops, or goes back to the Restless twist's own.
+    if (!autoWave)
+      this.autoStartAt =
+        this.foeMods.restless && !this.waveActive && !this.ending && !this.over && this.lastClearAt !== undefined
+          ? this.lastClearAt + this.foeMods.restless
+          : undefined;
     else if (!this.waveActive && this.wave > 0 && this.wave < TOTAL_WAVES && !this.over)
       this.autoStartAt = this.gameTime + 3000;
     this.showMsg(autoWave ? 'Waves start automatically' : 'You start each wave', 1000);
@@ -871,23 +965,30 @@ Object.assign(IsoGame.prototype, {
     if (this.selTower && !this.towers.includes(this.selTower)) this.selTower = null;
     let primary = this.tipLine || '',
       secondary = '';
-    const aim = this.aimingAt();
-    if (this.paused && !this.over) primary = 'Paused. Press P to go on';
+    const aim = this.aimingAt(),
+      tip = this.coach && this.coach.cur,
+      taught = this.newcomer?.() || (!!tip && (tip.id === 'start' || (UPRIGHT && !this.building))); // Lumen says the same, or stands in the hint's place
+    if (this.paused && !this.over)
+      primary = noKeys() ? 'Paused. Press the play button to go on' : 'Paused. Press P to go on';
     else if (primary) {
       /* a control explains itself */
     } else if (aim) {
-      primary = ABILITY_UI.find((a) => a.id === aim).aim;
-      secondary = 'Right-click or Esc cancels';
+      primary = handWords(ABILITY_UI.find((a) => a.id === aim).aim);
+      secondary = byFinger() ? 'Tap its button again to cancel' : 'Right-click or Esc cancels';
+    } else if (taught) {
+      /* one voice at a time */
     } else if (this.building && !this.over) {
-      primary = `Placing ${TOWERS[this.selected].name}: click a tile beside ${this.selected === 'beacon' ? 'your towers' : 'the road'}`;
-      secondary = 'Hold Shift to build several. Right-click or Esc stops';
+      primary = handWords(
+        `Placing ${TOWERS[this.selected].name}: click a tile beside ${this.selected === 'beacon' ? 'your towers' : 'the road'}`,
+      );
+      secondary = byFinger() ? 'Tap its card again to cancel' : 'Hold Shift to build several. Right-click or Esc stops';
     } else if (!this.over && !this.waveActive && this.wave === 0 && !this.selTower) {
       primary = this.towers.length
         ? 'Ready? Start the first wave, or build some more'
-        : 'Pick a tower, then click a tile beside the road';
+        : handWords('Pick a tower, then click a tile beside the road');
     }
-    if (this.uiBusy() || this.cardOf) primary = ''; // nothing to say behind a window
-    this.layoutContext(primary, secondary, this.dock.x + (this.dock.w + 8 + this.dock.trayW) / 2);
+    if (this.uiBusy() || this.cardOf || (this.newcomer?.() && !this.towers.length)) primary = ''; // nothing to say behind a window
+    this.layoutContext(primary, secondary, UPRIGHT ? LW / 2 : this.dock.x + (this.dock.w + 8 + this.dock.trayW) / 2);
     this.refreshTowerPanel();
   },
 
@@ -946,7 +1047,7 @@ Object.assign(IsoGame.prototype, {
     if (
       this.waveActive ||
       this.autoStartAt !== undefined ||
-      this.lastClearAt === undefined ||
+      (this.lastClearAt === undefined && !this.stragglers) ||
       this.wave < 1 ||
       this.wave >= TOTAL_WAVES
     )
@@ -974,10 +1075,12 @@ Object.assign(IsoGame.prototype, {
     if (!this.hudVals || !this.speedBtn) return;
     const seen = this.hudSeen || (this.hudSeen = {}),
       wave = Number.isFinite(TOTAL_WAVES) ? `${this.wave}/${TOTAL_WAVES}` : String(this.wave),
-      gold = Math.floor(this.gold),
+      gold = this.purse ? this.purse(Math.floor(this.gold)) : Math.floor(this.gold),
+      real = Math.floor(this.gold),
       tool = this.building ? this.selected : '';
     if (seen.gold !== gold) {
-      if (gold > seen.gold) this.hudPunch('gold');
+      if (real > (seen.real ?? real)) this.hudPunch('gold');
+      seen.real = real;
       seen.gold = gold;
       this.hudVals.gold.setFontSize(gold > 99999 ? 13 : gold > 9999 ? 16 : 19).setText(String(gold));
     }
@@ -1005,15 +1108,30 @@ Object.assign(IsoGame.prototype, {
       left = 0;
     const early = this.earlyCall();
     if (this.over) {
-      label = this.wave ? `Wave ${this.wave}` : 'The run is over';
+      label = this.wave ? `Wave ${this.wave}` : 'Run over';
       on = false;
       tip = 'This run is over.';
     } else if (this.waveActive) {
       left = this.enemies.length;
       for (const q of this.queue) left += q.n || 1;
-      label = `Wave ${this.wave}  ·  ${left} left`;
+      if (this.canCall()) label = `Call wave ${this.wave + 1}  +${this.earlyBonus()}`;
+      else {
+        label = `Wave ${this.wave}  ·  ${left} left`;
+        on = false;
+        tip = this.queue.length
+          ? this.wave % 3 &&
+            !(this.wave <= 3 && this.firstRun) &&
+            this.wave < TOTAL_WAVES &&
+            ![...this.queue, ...this.enemies].some((q) => q.boss)
+            ? 'You can call the next wave once all foes of this one have come out.'
+            : 'The next wave can start when all foes are gone.'
+          : this.wave >= TOTAL_WAVES
+            ? 'This is the last wave.'
+            : 'The next wave can start when all foes are gone.';
+      }
+    } else if (this.newcomer?.() && !this.towers.length) {
       on = false;
-      tip = 'A wave is still coming. Wait for it to end.';
+      tip = 'Build a tower first.';
     } else if (this.wave >= TOTAL_WAVES) {
       label = 'All waves done';
       on = false;
@@ -1031,18 +1149,28 @@ Object.assign(IsoGame.prototype, {
       B.cap.text.setVisible(on);
       B.label = '';
     }
-    if (B.lit !== this.waveActive) {
-      Object.assign(B, { lit: this.waveActive, lift: this.waveActive ? 5 : 0, label: '' });
+    const inert = this.waveActive && !on; // it then shows how much of the wave is down
+    if (B.lit !== inert) {
+      Object.assign(B, { lit: inert, lift: inert ? 5 : 0, label: '' });
       B.draw();
     }
     B.setText(label).setEnabled(on, tip);
     this.drawWaveBar(left, early.k);
     this.speedBtn.setText('x' + this.speed).setSelected(this.speed > 1);
     if (this.autoBtn) this.autoBtn.setSelected(autoWave);
+    if (UPRIGHT) for (const b of [this.speedBtn, this.autoBtn]) b?.setVisible(!this.over); // the stars of the end board stand here
     this.pauseBtn
       .setIcon(this.paused ? 'play' : 'pause')
       .setTone(this.paused ? 'primary' : 'normal')
-      .setEnabled(!this.over, this.over ? 'The game is over.' : '');
+      .setEnabled(!this.over, this.over ? 'This run is over.' : '');
+  },
+
+  // The wave button or Space. Somebody who has never built anything is told to do that first.
+  askWave() {
+    if (this.newcomer?.() && !this.towers.length) {
+      this.showMsg('Build a tower first', 1200, 'error');
+      this.coachNudge();
+    } else this.startWave();
   },
 
   // The thin meter in the wave button: how much of the wave is down, or how long the early-call bonus still lasts.
@@ -1053,7 +1181,7 @@ Object.assign(IsoGame.prototype, {
     }
     const g = this.waveBar,
       b = this.btnWave,
-      mode = this.waveActive ? 1 : early > 0 ? 2 : 0;
+      mode = this.waveActive ? (this.canCall() ? 0 : 1) : early > 0 ? 2 : 0;
     if (!mode) {
       if (this.barMode) {
         this.barMode = 0;
@@ -1102,14 +1230,19 @@ Object.assign(IsoGame.prototype, {
       dt = Math.min(100, now);
     for (const id in this.dials) {
       const s = this.abilityState(id);
-      this.dials[id].set(s.cd, s.armed);
+      this.dials[id].set(s.cd, s.armed, !!this.tellCalls && this.tellCalls(id));
     }
     this.refreshHud();
     this.refreshPanel();
     this.stepTowerPanel(dt);
     this.stepWaveUI?.(dt);
     this.stepBoonUI?.(dt);
+    this.stepGoals?.();
     this.stepPictures();
+    // Painting one large picture takes several ms. So a new window is dealt out over frames, and what is sure to come (gift
+    // cards, the boss bar) is painted in a calm moment.
+    if (this.deal.length) this.deal.shift()();
+    else if (this.prep.length && this.game.loop.frame % 8 === 0 && !this.waveActive && W3.shown) this.prep.shift()();
     // Banner letters are traced ahead of time, one every few frames, so no banner costs a hitch.
     if (this.warmth && UI3.live && this.game.loop.frame % 4 === 0 && UI3.warm(...this.warmth[0])) {
       this.warmth.shift();
@@ -1118,11 +1251,26 @@ Object.assign(IsoGame.prototype, {
   },
 
   layoutToasts() {
-    // under the boss bar and the line for his spell
-    const top = HUD_H + 8 + (this.bossUI && this.bossUI.on ? this.bossUI.h + (this.bossUI.casting ? 34 : 6) : 0);
+    // under the boss bar and the line for his spell; upright under the forecast too, which is as wide as half the screen
+    const f = UPRIGHT && this.uiRects.forecast,
+      top =
+        (f && !f.off ? Math.max(HUD_H, f.y + f.h) : HUD_H) +
+        8 +
+        (this.bossUI && this.bossUI.on && this.toasts.some((t) => (LW + t.w) / 2 > this.bossUI.X - 8)
+          ? this.bossUI.h + (this.bossUI.casting ? 34 : 6)
+          : 0),
+      c = UPRIGHT && this.foeCard,
+      at = c && c.box.visible ? Math.max(top, c.py + c.H + 8) : top; // and not over the words about a new foe
+    // On a phone on its side the panel of a tower fills the height: beside it, where there is room.
+    const p = !UPRIGHT && LH < 600 && this.tp && this.tp.tower && this.uiRects.tower,
+      [lo, hi] = !p ? [0, LW] : p.x > LW - p.x - p.w ? [0, p.x] : [p.x + p.w, LW];
     this.toasts.forEach((t, i) => {
+      const r = t.w / 2 + 8,
+        x = hi - lo < 2 * r ? LW / 2 : Phaser.Math.Clamp(LW / 2, lo + r, hi - r);
+      if (t.x0 === undefined) t.x0 = t.gfx.x;
+      t.gfx.setX(t.x0 + Math.round(x - LW / 2));
       const was = t.y;
-      t.y = top + i * 42;
+      t.y = at + i * 42;
       const moved = i || (was !== undefined && was !== t.y);
       if (moved && this.tweens) this.tweens.killTweensOf([t.label, t.gfx]); // a notice still sliding in is moved on at once
       if (moved) {
@@ -1130,7 +1278,7 @@ Object.assign(IsoGame.prototype, {
         t.gfx.setAlpha(1);
       }
       t.gfx.setY(t.y - UIK.PAD);
-      UIK.snap(t.label, LW / 2, t.y + 17);
+      UIK.snap(t.label, Math.round(x - LW / 2) + LW / 2, t.y + 17);
     });
   },
 
@@ -1145,6 +1293,8 @@ Object.assign(IsoGame.prototype, {
     this.listen('addedtoscene', (o) => {
       this.camNew.push(o);
     });
+    this.goalSaid = this.bossFell = this.stagger = null;
+    this.goalAt = 0;
     this.banner = this.word3D = this.foe3D = this.waveBar = this.held = this.endArgs = null;
     this.building = false;
     this.cardOf = '';
@@ -1155,7 +1305,8 @@ Object.assign(IsoGame.prototype, {
           ['Wave 1234567890', 'gold'],
           ['SpringSummerAutumnWinter', 'gold'],
           ['Flawless!Wave cleared', 'gold'],
-          ['A gift of light', 'gold'],
+          ['Choose a gift', 'gold'],
+          ['High tide!Eruption!', 'gold'],
           ['Final wave', 'iron'],
           ['Victory!', 'gold'],
           ['Defeat', 'ash'],
@@ -1163,38 +1314,49 @@ Object.assign(IsoGame.prototype, {
       : null;
     this.waveUI = !!this.live;
     if (this.live) {
-      const EFFECT = (w) => (w && w.kind && w.name !== 'Clear' ? `${w.name}: ${WEATHER_SHORT[w.name] || w.desc}` : '');
+      const EFFECT = (w) => (w && w.kind && w.name !== 'Clear' ? `${w.name}: ${w.desc}` : '');
       let turned = null;
       this.listen('td:seasonTurn', (p) => {
-        turned = p.season;
+        if (!this.restoring) turned = p.season; // a run that goes on finds its season, it does not begin it
       });
       this.listen('td:waveStart', (p) => {
         const s = turned,
-          fx = EFFECT(p.weather),
+          // The island's own event is bigger news than the weather, which stands on the wave's card as well.
+          event = highTide(p.wave)
+            ? ['High tide!', 'Towers on the sandbanks cannot shoot']
+            : erupts(p.wave)
+              ? ['Eruption!', 'Hot vents burn the foes near them']
+              : null,
+          fx = event ? event[1] : p.wave === 1 && this.firstRun ? '' : EFFECT(p.weather),
           name = p.def && p.def.name ? p.def.name : '';
         turned = null;
         const sub = [name, fx].filter(Boolean).join('  ·  ');
         if (p.final)
-          this.showCard('Final wave', name || 'The boss is coming', {
-            look: 'iron',
-            foe: true,
-            hold: 2900,
-            color: '#ffd0a8',
-          });
+          this.showCard('Final wave', name || 'The boss is coming', { look: 'iron', hold: 2400, color: '#ffd0a8' });
         else if (s !== null)
           this.showCard(['Winter', 'Spring', 'Summer', 'Autumn'][s], `Wave ${p.wave}${sub ? '  ·  ' + sub : ''}`, {
             emblem: s,
             hold: 2500,
           });
+        else if (event) this.showCard(event[0], `Wave ${p.wave}  ·  ${sub}`, { hold: 2500 });
         else this.showCard(`Wave ${p.wave}`, sub, { hold: 1700 });
       });
       this.listen('td:waveClear', (p) => {
-        if (p.final) return;
-        this.showCard(
-          p.flawless ? 'Flawless!' : 'Wave cleared',
-          `+${p.bonus + p.extra} gold${autoWave ? '  ·  next wave in 3 s' : ''}`,
-          { hold: 1800, k: 0.74, color: UI.accent },
-        );
+        if (p.final || p.called) return;
+        const fell = this.bossFell && this.time.now - this.bossFell.at < 2300; // the last foe was the boss: one card for both
+        const word = fell ? 'Boss beaten!' : p.flawless ? 'Flawless!' : 'Wave cleared',
+          sub = [
+            fell && this.bossWords(),
+            `+${p.bonus + p.extra} gold`,
+            p.leaks > 0 && `${p.leaks} ${p.leaks > 1 ? 'foes' : 'foe'} got through`,
+            !fell && p.flawless && p.streak > 1 && `${p.streak} in a row`,
+            autoWave && 'next wave in 3 s',
+          ]
+            .filter(Boolean)
+            .join('  ·  ');
+        if (this.boonOpen)
+          this.tellPay(`${word}  ·  ${sub}`.replace('!  ·', '!')); // the gifts are already on the screen
+        else this.showCard(word, sub, { hold: 1800, k: 0.74, color: UI.accent });
       });
     }
     // Numbers over foes: criticals, the keeper's own spells, and every hit of the selected tower. More would be noise.
@@ -1209,7 +1371,10 @@ Object.assign(IsoGame.prototype, {
       const e = p.e,
         x = e.x + (e.w3ox || 0),
         y = e.y + (e.w3oy || 0);
-      this.popNumber(projX(x, y), projY(x, y) - (e.w3h ? e.w3h * 0.866 : 40), p.dealt, p.crit ? 'crit' : 'hit');
+      const high = e.w3h ? e.w3h * 0.866 : 40;
+      if (e.boss)
+        this.popNumber(projX(x, y) + e.def.r * 1.6 + 12, projY(x, y) - high * 0.6, p.dealt, p.crit ? 'crit' : 'hit'); // beside a boss, not over his face
+      else this.popNumber(projX(x, y), projY(x, y) - high, p.dealt, p.crit ? 'crit' : 'hit');
     });
     this.tipQuiet = 0; // after a cast the mouse rests on the crowd: the foe's card waits, so that the blow can be seen
     this.listen('td:ability', (p) => {
@@ -1262,8 +1427,8 @@ Object.assign(IsoGame.prototype, {
       parts = new Set();
     for (const b of buttons) {
       for (const o of [b.gfx, b.text, b.subText, b.icon, ...(b.cap ? [b.cap.img, b.cap.text] : [])]) parts.add(o);
-      const at = { dy: -64 };
-      b.slideTo(-64);
+      const at = { dy: b.y > LH / 2 ? 160 : -64 };
+      b.slideTo(at.dy);
       go.push(() =>
         this.tweens.add({
           targets: at,
@@ -1291,7 +1456,8 @@ Object.assign(IsoGame.prototype, {
         continue;
       if (o.type === 'Zone' || parts.has(o) || o.stays) continue;
       if (o.y < 60 && o.y >= -40 && o.type !== 'Container') from(o, -64, 60);
-      else if (o.y > lowY(520)) from(o, 104, 120 + ((o.x || 0) / LW) * 60);
+      else if (o.y > (UPRIGHT ? this.dock.y - 20 : lowY(520)))
+        from(o, UPRIGHT ? 170 : 104, 120 + ((o.x || 0) / LW) * 60);
     }
     cards.forEach((o, i) => {
       const st = this.towerButtons[this.dock.types[i]].st;

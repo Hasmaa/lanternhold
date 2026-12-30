@@ -71,6 +71,7 @@ globalThis.SettingsUI = (() => {
       'Fight',
       [
         ['Space', 'Call the next wave'],
+        ['W', 'Add the extra foes, or leave them out'],
         ['Q', 'Meteor'],
         ['E', 'Frost Nova'],
         ['R', 'Verdant Snare'],
@@ -104,6 +105,35 @@ globalThis.SettingsUI = (() => {
       ],
     ],
   ];
+
+  // The same for a finger.
+  const touch = () => [
+    [
+      'Build',
+      [
+        ['Tap', 'A tower card, then a tile beside the road'],
+        ...(UPRIGHT ? [['Tap again', 'Build it there. Tap another tile to move it']] : []),
+        ['Tap', 'A tower to upgrade or sell it, a ruin to repair it'],
+        ['Hold', 'A tower card, to read about the tower'],
+      ],
+    ],
+    [
+      'Look',
+      [
+        ['Drag', 'Move the view'],
+        ['Two fingers', 'Zoom in and out'],
+      ],
+    ],
+    ['Fight', [['Tap', 'An ability, then the place where it should land']]],
+  ];
+
+  // A touch screen with a keyboard: under each heading first the finger, then the keys. There is no mouse.
+  const both = () => {
+    const by = new Map(touch().map(([t, rows]) => [t, [...rows]]));
+    for (const [t, rows] of KEYS)
+      by.set(t, [...(by.get(t) || []), ...rows.filter(([k]) => !/Click|click|Wheel|Drag/.test(k))]);
+    return [...by];
+  };
 
   // ---------- controls ----------
   function slider(label, value, fn, tip) {
@@ -171,14 +201,14 @@ globalThis.SettingsUI = (() => {
           );
   const rest = (tab) =>
     TDSettings.list()
-      .filter((d) => !DONE.has(d.key) && HOME[d.group] === tab)
+      .filter((d) => !DONE.has(d.key) && HOME[d.group] === tab && !(d.key === 'hoverSfx' && byFinger()))
       .map(keyed);
   const head = (t) => h('h3', null, t),
     keysPage = () =>
       h(
         'div.keys',
         null,
-        KEYS.map(([t, rows]) =>
+        (noKeys() ? touch() : byFinger() ? both() : KEYS).map(([t, rows]) =>
           h(
             'section',
             null,
@@ -208,7 +238,7 @@ globalThis.SettingsUI = (() => {
           Sfx.muted = !v;
           saveSettings();
         },
-        'Turns all sound on or off. N does the same during a run',
+        noKeys() ? 'Turns all sound on or off' : 'Turns all sound on or off. N does the same during a run',
       ),
       VOL.filter((k) => TDSettings.has(k)).map((k) => {
         const d = TDSettings.list().find((q) => q.key === k);
@@ -447,7 +477,9 @@ globalThis.SettingsUI = (() => {
               h(
                 'p.lead',
                 null,
-                'Foes walk from the gate to your keep. Build towers beside the road, anywhere on the island where the ground is free. Start the wave, and spend the gold foes drop. Two different towers side by side can be fused into one stronger tower. Every island has three ruins. Click one to see what it does and what the repair costs.',
+                handWords(
+                  'Foes walk from the gate to your keep. Build towers beside the road, anywhere on the island where the ground is free. Start the wave, and spend the gold foes drop. Two different towers side by side can be fused into one stronger tower. Every island has three ruins. Click one to see what it does and what the repair costs.',
+                ),
               ),
               keysPage(),
             ),
@@ -527,7 +559,7 @@ globalThis.SettingsUI = (() => {
           text,
           SagaLink.real() && (!g.waveActive || SagaLink.saved())
             ? g.waveActive
-              ? 'You can go back to just before this wave: choose Continue on the title.'
+              ? `You can go back to just before wave ${g.wave}: choose Continue on the title.`
               : 'Your run is kept. Choose Continue on the title to go on.'
             : 'This run will be lost.',
           'Leave',
@@ -561,6 +593,7 @@ globalThis.SettingsUI = (() => {
               isle.name,
               h('small', null, `${mode}  ·  ${g.wave ? 'Wave ' + g.wave + last : 'Before the first wave'}`),
             ),
+            r.mode === 'campaign' && GoalsUI.list(r.island, g),
             h(
               'div.col',
               null,
@@ -637,11 +670,14 @@ Object.assign(IsoGame.prototype, {
         SettingsUI.pause();
     });
     if (this.makeButton)
-      this.settingsBtn = this.makeButton(hudSlots().settings.x, 8, '', () => this.toggleSettings(true), 660, {
-        w: hudSlots().settings.w,
-        icon: 'gear',
-        hint: 'Settings  [S]',
-      });
+      this.settingsBtn = this.makeButton(
+        hudSlots().settings.x,
+        hudSlots().y || 8,
+        '',
+        () => this.toggleSettings(true),
+        660,
+        { w: hudSlots().settings.w, h: hudSlots().h, room: hudSlots().room, icon: 'gear', hint: 'Settings  [S]' },
+      );
   },
   toggleSettings(on) {
     if (Shell.resizing) return;

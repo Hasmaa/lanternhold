@@ -11,9 +11,9 @@ globalThis.FOE_TUNING = { hp: 1.71, bossHp: 1, speed: 1, gold: 1 };
 globalThis.FOE_DIFFICULTY = {
   story: {
     name: 'Story',
-    hp: 0.78,
+    hp: 0.92,
     speed: 0.95,
-    gold: 1.15,
+    gold: 1.05,
     gold0: 200,
     lives: 25,
     windup: 1.3,
@@ -46,12 +46,26 @@ globalThis.FOE_DIFFICULTY = {
     eliteEvery: 8,
   },
 };
-// Health by wave: +16% a wave through wave 12, then a slower curve. From wave 30 another 3% a wave
+// x on the health of campaign foes on Hollow, by island: [on wave 1, on wave 12], evenly between. Hollow opens once an island
+// is won, so its gift is in hand by then, and Lightning makes Hearthrock much easier. Late waves get more of it than early
+// ones, so that a run gets harder as it goes and is not lost at the start.
+globalThis.HOLLOW_HP = {
+  hearthrock: [1.1, 1.56],
+  saltmarsh: [1, 1.12],
+  cinderpeak: [1, 1.08],
+  thornwood: [1, 1.04],
+  throne: [1, 0.98],
+};
+globalThis.hollowHp = (w) => {
+  const h = !Waves.made && Waves.difficulty === 'hollow' && HOLLOW_HP[Waves.island];
+  return h ? h[0] + ((h[1] - h[0]) * (Math.min(12, w) - 1)) / 11 : 1;
+};
+// Health by wave: +16% a wave through wave 12, then a slower curve. From wave 30 another 6% a wave
 // compounds on top: a defence grows with the square of the wave, so this is what makes sure that every endless run ends.
 globalThis.hpMul = function hpMul(w) {
   if (w <= 12) return Math.pow(1.16, Math.max(0, w - 1));
   const k = w - 12;
-  return Math.pow(1.16, 11) * (1 + 0.13 * k + 0.0065 * k * k) * Math.pow(1.03, Math.max(0, w - 30));
+  return Math.pow(1.16, 11) * (1 + 0.13 * k + 0.0065 * k * k) * Math.pow(1.06, Math.max(0, w - 30));
 };
 
 // Fair maps: foes are tougher on a road that is easy to guard and weaker on a hard one, so that the seed does not decide
@@ -75,10 +89,10 @@ const swapGroups = (def, from, to, k = 1) => {
 globalThis.WAVE_TWISTS = {
   tailwind: {
     name: 'Tailwind',
-    text: 'Every foe walks 15% faster, and pays 15% more.',
+    text: 'Every foe walks 15% faster, and drops 15% more gold.',
     mods: { speed: 1.15, gold: 1.15 },
   },
-  ironclad: { name: 'Ironclad', text: 'Every foe takes 25% less physical damage.', mods: { armor: 0.25 } },
+  ironclad: { name: 'Ironclad', text: 'Arrows and shells do 25% less damage.', mods: { armor: 0.25 } },
   fogbound: {
     name: 'Fogbound',
     text: 'Fog in every wave, except when a boss comes.',
@@ -86,7 +100,7 @@ globalThis.WAVE_TWISTS = {
   },
   migration: {
     name: 'Great Migration',
-    text: 'Gloomwings fly with every wave.',
+    text: 'Gloomwings join every wave from the second on.',
     waves(def, w) {
       if (w > 1)
         def.groups.push({ type: 'flyer', n: 1 + Math.floor(w * 0.6), gap: 1100, delay: 2000, pack: 1, lane: 'both' });
@@ -122,18 +136,22 @@ globalThis.WAVE_TWISTS = {
   },
   pedigree: {
     name: 'Pedigree',
-    text: 'Every fifth foe carries an elite trait, and elites pay well.',
+    text: 'Every fifth foe has a trait, such as swift or warded, and drops more gold.',
     mods: { eliteEvery: 5 },
   },
-  glassroad: { name: 'Glass Road', text: 'Half the lives. Foes pay 25% more.', mods: { lives: 0.5, gold: 1.25 } },
+  glassroad: {
+    name: 'Glass Road',
+    text: 'You start with half the lives. Foes drop 25% more gold.',
+    mods: { lives: 0.5, gold: 1.25 },
+  },
   impatience: {
     name: 'Impatience',
-    text: 'Foes pay 20% less, but calling a wave early pays triple.',
+    text: 'Foes drop 20% less gold, but calling a wave early pays three times as much.',
     mods: { gold: 0.8, early: 3 },
   },
   restless: {
     name: 'Restless',
-    text: 'The next wave comes by itself, 12 seconds after the last. You start with more gold.',
+    text: 'The next wave comes by itself, 12 seconds after the last. You start with 60% more gold.',
     mods: { restless: 12000, purse: 1.6 },
   },
 };
@@ -216,12 +234,12 @@ globalThis.waveAt = function waveAt(w) {
         name: d.name,
         idea: d.idea,
         line: d.line,
-        hp: WAVE_TOUGHNESS[W.island][w - 1],
+        hp: WAVE_TOUGHNESS[W.island][w - 1] * hollowHp(w),
         groups: d.groups.map(([type, n, gap, delay = 0, more]) =>
           Object.assign({ type, n, gap, delay, pack: type === 'swarm' ? 5 : 1, lane: 0 }, more),
         ),
         champion: d.champion ? Object.assign({}, d.champion) : null,
-        boss: d.boss ? Object.assign({ hp: BOSS_HP[W.island][w <= 6 ? 0 : 1] }, d.boss) : null,
+        boss: d.boss ? Object.assign({ hp: BOSS_HP[W.island][w <= 6 ? 0 : 1] * hollowHp(w) }, d.boss) : null,
       }
     : composeWave(w);
   const rng = makeRng(W.seed ^ Math.imul(w, 0x2545f491));
@@ -340,7 +358,7 @@ globalThis.WAVE_THEMES = [
   {
     id: 'locusts',
     names: ['Locusts', 'Ten Thousand Teeth', 'The Carpet'],
-    line: 'Many packs. Use splash and chains.',
+    line: 'Many packs. Use cannons and lightning to hit many at once.',
     parts: [
       ['swarm', 0.8, 1000],
       ['grunt', 0.2, 800],
@@ -349,7 +367,7 @@ globalThis.WAVE_THEMES = [
   {
     id: 'iron',
     names: ['Iron Tide', 'Plate and Rivet', 'Anvil Song'],
-    line: 'Heavy armour. Bring fire and lightning.',
+    line: 'Heavy armour. Use fire, frost and lightning.',
     parts: [
       ['tank', 0.75, 1500],
       ['shield', 0.25, 1100],
@@ -444,7 +462,7 @@ globalThis.WAVE_THEMES = [
   {
     id: 'masquerade',
     names: ['Masquerade', 'Court of Shadows', 'Uninvited Guests'],
-    line: 'Shades and sappers under a banner. Your lights will go out; keep some in reserve.',
+    line: 'Shades and sappers with a banner. The sappers silence your towers, so kill them from far away.',
     parts: [
       ['wraith', 0.45, 1100],
       ['sapper', 0.3, 1900],
@@ -473,7 +491,7 @@ const CHAMPION_NAMES = {
   wraith: ['The Lamplighter', 'Cold Margery'],
 };
 // How tough composed waves are by island, for its roads: two lanes split a defence, and Saltmarsh's road lies far from its sky.
-const COMPOSED = { hearthrock: 0.95, saltmarsh: 0.82, cinderpeak: 1, thornwood: 0.76, throne: 0.7, daily: 1.28 };
+const COMPOSED = { hearthrock: 0.85, saltmarsh: 0.82, cinderpeak: 1.06, thornwood: 0.74, throne: 0.76, daily: 1.28 };
 const ENDLESS = { budget0: 8, perWave: 1.9, cap: 62, hp0: 1, hp1: 1.55, bossHp: 1000, champEvery: 3, bossEvery: 6 };
 
 function makeChampion(w, rng, k = 1) {
@@ -602,7 +620,7 @@ function composeWave(w) {
       B = BOSSES[id];
     def.boss = {
       id,
-      name: k < 5 ? B.name : `${B.name}, ${['again', 'unforgiven', 'without end'][Math.min(2, Math.floor(k / 5) - 1)]}`,
+      name: k < 5 ? B.name : `${B.name}, ${['again', 'a third time', 'once more'][Math.min(2, Math.floor(k / 5) - 1)]}`,
       hp: Math.round(tough * E.bossHp * hpMul(w) * (k === 0 ? 0.65 : 1)),
       at: 9500,
       lane: lanes,

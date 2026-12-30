@@ -45,11 +45,12 @@ globalThis.UI3 = (() => {
     Q,
     cellRT,
     bigRT,
+    bigUsed = 0,
+    sheet = { w: 0, h: 0 }, // the atlas in pixels
     smallRTs = [],
     brA,
     brB,
     atlasRT,
-    cv,
     tex,
     size,
     tick = 0,
@@ -559,6 +560,7 @@ globalThis.UI3 = (() => {
     };
     // Points along the upper edges, for leaves and petals.
     for (const l of plate) for (let i = 0; i < l.length; i += 2) if (l[i].ny > 0.75) g.tops.push([l[i].x, l[i].y]);
+    for (const q of [g.gold, g.stone, g.snow]) if (q && q.isBufferGeometry) W.packSoon(q);
     glyphs.set(k, g);
     return g;
   }
@@ -642,13 +644,30 @@ globalThis.UI3 = (() => {
     return g;
   }
   let leafGeo = null;
-  // A word as a group of letters facing +z, size = letter height in units. Each letter carries a spring in userData.
+  const LINE = 1.02; // from one line of a word to the next, in letter heights
+  // A word as a group of letters facing +z, size = letter height in units. Each letter carries a spring in userData. A line break
+  // (\n) starts a second line.
   function word(str, size, look = 'gold') {
     const g = new T.Group(),
       track = 0.075;
-    let x = 0;
+    let x = 0,
+      row = [],
+      widest = 0;
+    const rows = str.split('\n').length,
+      endRow = () => {
+        for (const l of row) l.position.x -= x / 2;
+        widest = Math.max(widest, x);
+        x = 0;
+        row = [];
+      };
+    let y = ((rows - 1) * LINE * size) / 2;
     g.userData.letters = [];
     for (const ch of str) {
+      if (ch === '\n') {
+        endRow();
+        y -= LINE * size;
+        continue;
+      }
       if (ch === ' ') {
         x += size * 0.36;
         continue;
@@ -693,12 +712,14 @@ globalThis.UI3 = (() => {
         im.userData.tops = 1;
         body.add(im);
       }
-      l.userData = { p: { x: 1, v: 0 }, i: g.userData.letters.length };
+      l.userData = { p: { x: 1, v: 0 }, i: g.userData.letters.length, y };
       g.userData.letters.push(l);
+      row.push(l);
       g.add(l);
     }
-    for (const l of g.userData.letters) l.position.x -= x / 2;
-    g.userData.w = x;
+    endRow();
+    g.userData.w = widest;
+    g.userData.rows = rows;
     return g;
   }
   const LEAVES = [null, [0xff9cc4, 0xffd3e4, 0xf77fb0], [0x5f9a34, 0x86b845, 0x3f7a2c], [0xd8541c, 0xf09a28, 0xa8341a]];
@@ -730,7 +751,7 @@ globalThis.UI3 = (() => {
       }
       const p = u.p.x,
         up = out !== undefined;
-      l.position.y = p * (up ? 170 : drop);
+      l.position.y = u.y + p * (up ? 170 : drop);
       l.rotation.set(
         up ? -p * 1.6 : p * 1.5,
         up ? p * 0.8 * (u.i % 2 ? 1 : -1) : 0,
@@ -1374,6 +1395,7 @@ globalThis.UI3 = (() => {
     return out;
   }
   function restore(game, time) {
+    W.again = true; // their second time in this picture: nothing is built ahead in it
     const root = W.scene.getObjectByName('towers');
     if (borrowed.has('towers')) {
       root.position.set(0, 0, 0);
@@ -1383,6 +1405,7 @@ globalThis.UI3 = (() => {
       mod('towers').frame(W, game, time, 0);
     }
     if (borrowed.has('enemies')) mod('enemies').frame(W, game, time, 0);
+    W.again = false;
     borrowed.clear();
   }
 
@@ -1624,6 +1647,7 @@ globalThis.UI3 = (() => {
         c.k = Math.min(
           1,
           (c.w * (c.fit || 1) - 40) / (c.group.userData.w + (c.emblem !== undefined && c.emblem !== null ? 110 : 0)),
+          c.group.userData.rows > 1 ? 0.8 : 1, // both lines fit into the picture
         );
         c.t = 0;
         c.out = undefined;
@@ -1679,7 +1703,7 @@ globalThis.UI3 = (() => {
     if (kind === 'menu') {
       add('title', 'word', Math.min(1180, LW - 8), 236, 1, {
         size: 118,
-        fit: 0.84,
+        fit: UPRIGHT ? 1.05 : 0.84,
         look: 'gold',
         float: 2.2,
         delay: 0.15,
@@ -1708,7 +1732,8 @@ globalThis.UI3 = (() => {
   U3.begin = (scene, kind) => {
     if (!W.on || U3.dead || typeof document === 'undefined') return false;
     const list = specs(kind),
-      winW = window.innerWidth * Math.max(2, window.devicePixelRatio || 1),
+      side = UPRIGHT ? Math.max(window.innerWidth, window.innerHeight) : window.innerWidth, // as sharp upright as sideways
+      winW = side * Math.max(2, window.devicePixelRatio || 1),
       AW = Math.max(...list.map((c) => c.w), kind === 'menu' ? 0 : 1024);
     // Drawn larger than shown, to smooth the edges. A tablet has little memory and its pixels are fine enough: a little larger will do.
     const over = W.handheld ? 1.2 : kind === 'menu' ? 1.5 : 2;
@@ -1735,11 +1760,18 @@ globalThis.UI3 = (() => {
     }
     size = { w: AW, h: y + row };
     const r = U3.res;
-    cv = document.createElement('canvas');
-    cv.width = Math.ceil(AW * r);
-    cv.height = Math.ceil(size.h * r);
+    const cv = document.createElement('canvas'),
+      w = (sheet.w = Math.ceil(AW * r)),
+      h = (sheet.h = Math.ceil(size.h * r));
+    cv.width = cv.height = 1;
     if (scene.textures.exists('ui3d')) scene.textures.remove('ui3d');
-    tex = scene.textures.addCanvas('ui3d', cv);
+    // Only the graphics card holds the pictures. A canvas of this size, and the copy Phaser takes of one, were 36 MB for nothing.
+    tex = scene.textures.create('ui3d', cv, w, h);
+    const to = tex.source[0].glTexture;
+    if (to && to.update) {
+      const clamp = scene.sys.renderer.gl.CLAMP_TO_EDGE; // this size cannot repeat
+      to.update(null, w, h, false, clamp, clamp, to.minFilter, to.magFilter, to.format);
+    }
     for (const c of list) {
       c.res = r * (c.fine ? c.fine() : 1); // pixels per logical px in this cell
       c.X = Math.round(c.x * r);
@@ -1816,6 +1848,8 @@ globalThis.UI3 = (() => {
         big = l.shadow;
         small = big.clone();
         small.mapSize.set(768, 768);
+        W.leanShadow(big);
+        W.leanShadow(small);
       }
       lights.push(l);
       if (l.target) lights.push(l.target);
@@ -1900,6 +1934,10 @@ globalThis.UI3 = (() => {
     rt.scissorTest = true;
   };
   const tiny = (c) => c.w <= 150 && c.h <= 180;
+  U3.rest = () => {
+    if (bigRT) bigRT.dispose();
+    bigUsed = 0;
+  };
   function targets() {
     const cs = Object.values(U3.cells),
       mw = Math.max(...cs.map((c) => c.W)),
@@ -1912,6 +1950,7 @@ globalThis.UI3 = (() => {
       return l.length
         ? new T.WebGLRenderTarget(Math.max(...l.map((c) => c.W)), Math.max(...l.map((c) => c.H)), {
             ...hf,
+            resolveDepthBuffer: false,
             samples: Math.min(on === tiny ? 4 : 8, W.renderer.capabilities.maxSamples),
           })
         : null;
@@ -1923,7 +1962,7 @@ globalThis.UI3 = (() => {
     slot = Math.ceil(mh / 4) + 2;
     brA = new T.WebGLRenderTarget(Math.ceil(mw / 4), slot * BATCH, { ...hf, depthBuffer: false });
     brB = brA.clone();
-    atlasRT = new T.WebGLRenderTarget(cv.width, cv.height, { depthBuffer: false });
+    atlasRT = new T.WebGLRenderTarget(sheet.w, sheet.h, { depthBuffer: false });
     W.renderer.setRenderTarget(atlasRT);
     W.renderer.clear();
   }
@@ -1949,6 +1988,7 @@ globalThis.UI3 = (() => {
     stage.children.length = 0;
     stage.children.push(...lights, ...stage.kids);
     cellRT = tiny(c) ? smallRTs[batch.length] : bigRT;
+    if (cellRT === bigRT) bigUsed = performance.now();
     sun.shadow = tiny(c) ? small : big;
     let C = cam;
     const hw = (c.w / 2) * v.zoom,
@@ -1991,8 +2031,9 @@ globalThis.UI3 = (() => {
     R.setRenderTarget(cellRT);
     // A cell's first picture waits, for a second at most, until the driver has its programs; drawing at once would stop the page.
     if (!c.ready && !c.sent && (c.asked = (c.asked || 0) + 1) < 60) {
+      const had = R.info.programs.length;
       if (c.asked === 1) R.compile(stage, C);
-      let ok = c.asked > 1;
+      let ok = c.asked > 1 || R.info.programs.length === had; // a second card of a kind needs nothing new
       stage.traverse((o) => {
         if (ok && o.material)
           for (const m of [o.material].flat()) {
@@ -2096,6 +2137,7 @@ globalThis.UI3 = (() => {
     for (const [c, at] of m.cells) g.readPixels(c.X, c.Y, c.W, c.H, g.RGBA, g.UNSIGNED_BYTE, at);
     g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
     m.n = n;
+    m.at = performance.now();
     m.sync = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
     g.flush();
     mail.push(m);
@@ -2153,9 +2195,17 @@ globalThis.UI3 = (() => {
     R.autoClear = auto;
   };
   const wipe = (c) => c.direct || post((put) => put(c, new Uint8Array(c.W * c.H * 4))); // a cell that was off still holds its last picture
-  function receive() {
+  // behind: how many pictures the card still has to finish. With none a fetch takes 1 ms, with two 8 to 24. So one mail a page
+  // frame when it is done, with one picture left after a short wait, and otherwise only after a long one.
+  W.mailWait = (behind) => [0, 50, 800][Math.min(2, behind)];
+  W.collect = (behind) => {
+    if (!mail.length || !tex || !U3.scene) return;
+    if (W.sync) safely(receive, 99);
+    else if (performance.now() - mail[0].at >= W.mailWait(behind)) safely(receive, 1);
+  };
+  function receive(most) {
     const g = W.renderer.getContext();
-    while (mail.length && g.getSyncParameter(mail[0].sync, g.SYNC_STATUS) === g.SIGNALED) {
+    while (most-- > 0 && mail.length && g.getSyncParameter(mail[0].sync, g.SYNC_STATUS) === g.SIGNALED) {
       const m = mail.shift();
       spare.push(m);
       g.deleteSync(m.sync);
@@ -2208,7 +2258,8 @@ globalThis.UI3 = (() => {
       U3.fresh = false;
       targets();
     }
-    receive();
+    // The large target is for banners and bosses only, 50 MB on a tablet. three.js makes its memory again with the next one.
+    if (bigUsed && now - bigUsed > 8000) U3.rest();
     const clear = R.getClearColor(V.cc || (V.cc = new T.Color())).getHex(),
       ca = R.getClearAlpha(),
       cloud = W.uniforms.uCloud.value,
@@ -2234,6 +2285,7 @@ globalThis.UI3 = (() => {
         if (c.ready) wipe(c);
       }
       c.acc += dt;
+      if (mail.length > 2 && !W.sync && !c.direct && (c.ready || c.sent)) continue; // enough on the way
       if (
         (!c.ready && !c.sent) ||
         c.hover ||
@@ -2243,10 +2295,13 @@ globalThis.UI3 = (() => {
       )
         todo.push(c);
     }
+    W.hurry = false;
     if (!todo.length) return;
-    // While the scene opens, the first frames are spread out: one new cell a frame.
+    // New pictures come after the others, as many as fit into a few ms. One that waits for its programs does not hold up the next.
     const late = todo.filter((c) => !c.ready && !c.sent),
-      due = todo.filter((c) => c.ready || c.sent).concat(late.slice(0, 1));
+      due = todo.filter((c) => c.ready || c.sent).concat(late);
+    const start = performance.now();
+    let fresh = 0;
     R.setClearColor(0, 0);
     W.uniforms.uCloud.value = 0;
     W.uniforms.uWet.value = 0;
@@ -2254,6 +2309,7 @@ globalThis.UI3 = (() => {
     const drawn = [];
     try {
       for (const c of due) {
+        if (late.includes(c) && fresh++ && performance.now() - start > 4) break;
         // A model that cannot be drawn (a tower or foe without one yet) loses its own picture only.
         try {
           if (drawCell(c, Math.min(0.12, c.acc), time, game)) drawn.push(c);
@@ -2276,6 +2332,7 @@ globalThis.UI3 = (() => {
         c.sent = true;
         shown(c);
       }
+    W.hurry = late.length > 0;
     const rest = drawn.filter((c) => !c.direct);
     if (rest.length) send(rest);
     R.setClearColor(clear, ca);
@@ -2591,7 +2648,8 @@ globalThis.UI3 = (() => {
       if (l) {
         u.uC.value.set(l.x0, l.y0, 1);
         u.uTo.value.set(l.x1, l.y1);
-        u.uCol.value.setRGB(1.3, 0.95, 0.4);
+        if (l.color) u.uCol.value.set(l.color).multiplyScalar(1.25);
+        else u.uCol.value.setRGB(1.3, 0.95, 0.4);
       }
       fade(o, !!l, 16);
     }
@@ -2628,7 +2686,7 @@ globalThis.UI3 = (() => {
       if (far > 0.4) S.k.v = Math.min(S.k.v + 1.2, 2.5);
     }
     u.uUp.value = damp(u.uUp.value, 1, 5.5, dt);
-    u.uA.value = damp(u.uA.value, g ? (g.ok ? 0.95 : 0.85) : 0, 16, dt);
+    u.uA.value = damp(u.uA.value, g ? (g.ok ? 0.95 : 0.85) : 0, g ? 16 : 34, dt); // gone at once: the tower itself is on its way
     spring(S.k, 1, 18, 0.45, dt);
     for (const k in G.ghosts) G.ghosts[k].visible = G.ghosts[k] === S.cur && u.uA.value > 0.02;
     if (S.cur && S.cur.visible) {
@@ -2645,21 +2703,24 @@ globalThis.UI3 = (() => {
       ground();
       U3.marks = true;
       U3.lab = { PAINT, V, face, spring, damp, heightOf, mkTower, mod, soft, borrowed, stage, kit, part, RICH }; // [ov/shell] for painters in other files
-      W.el.addEventListener('webglcontextrestored', () => {
-        mail = [];
-        spare = [];
-        for (const n in U3.cells) U3.cells[n].sent = false;
-      });
+    },
+    restore() {
+      mail = [];
+      spare = [];
+      for (const n in U3.cells) U3.cells[n].sent = false;
+      W.leanShadow(big);
+      W.leanShadow(small);
+      stage.environment = W.scene.environment; // the sky's light was drawn again too
     },
     frame(_, game, time, dt) {
       marks(game, dt);
-      pictures(game, false);
+      safely(atlas, game, false);
     },
   });
-  function pictures(game, half) {
+  function safely(fn, a, b) {
     if (U3.dead) return;
     try {
-      atlas(game, half);
+      fn(a, b);
     } catch (e) {
       U3.dead = true;
       U3.live = false;
@@ -2671,7 +2732,7 @@ globalThis.UI3 = (() => {
       console.error('UI3: live models off, using pictures', e);
     }
   }
-  W.between = (game) => pictures(game, true);
+  W.between = (game) => safely(atlas, game, true);
   // Letters are heavy to trace, so the game asks for the ones it will need ahead of time, one a frame.
   U3.warm = (str, look) => {
     if (!T || !kit) return true;

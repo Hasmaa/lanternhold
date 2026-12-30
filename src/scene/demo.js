@@ -30,6 +30,9 @@ Object.assign(IsoGame.prototype, {
     this.listen('td:waveClear', () => {
       D.clearAt = this.gameTime;
     });
+    this.listen('td:bossCast', ({ e, ms }) => {
+      if (D.on) this.defer(ms * 0.55, () => D.on && !this.over && this.demoAnswer(e));
+    });
     this.listen('td:end', () => {
       this.time.delayedCall(DEMO.replayMs, () => {
         if (D.on) this.scene.restart();
@@ -70,7 +73,7 @@ Object.assign(IsoGame.prototype, {
       const d = Math.hypot(t.c - c, t.r - r);
       if (d < 2) n -= 2.2 - d;
     }
-    return n;
+    return n * this.groundWorth(type, c, r);
   },
 
   demoMay(type) {
@@ -157,6 +160,44 @@ Object.assign(IsoGame.prototype, {
     return best && [Math.floor(best.x), Math.floor(best.y)];
   },
 
+  // Answers the spell a boss is winding up (bosses.js): an ability on him, a cut at every tower he holds, or a new tower in his circle.
+  // build: whether it may place a tower for it.
+  demoAnswer(e, build = true) {
+    const c = e.hp > 0 && e.cast,
+      a = c && c.answer;
+    if (!a) return false;
+    if (a.hands) {
+      for (const t of c.targets.slice()) if (this.towers.includes(t)) this.cutRoots(t);
+      return true;
+    }
+    const k = a.casts.find((q) => this.hasAbility(q) && !(this[q + 'Cd'] > 0));
+    if (k) {
+      this[k + 'At'](Math.floor(e.x), Math.floor(e.y));
+      return true;
+    }
+    if (!build || !a.build || !this.demoMay(a.build) || this.gold < TOWERS[a.build].cost) return false;
+    for (let r = Math.floor(c.y - c.radius); r <= c.y + c.radius; r++)
+      for (let q = Math.floor(c.x - c.radius); q <= c.x + c.radius; q++)
+        if (Math.hypot(q + 0.5 - c.x, r + 0.5 - c.y) <= c.radius && this.canPlace(q, r))
+          return !!this.buildTower(a.build, q, r);
+    return false;
+  },
+
+  // Whether ability `kind` is worth keeping for the wind-ups of a boss who is on the road.
+  demoKeeps(kind) {
+    return this.enemies.some(
+      (e) =>
+        e.boss &&
+        e.hp > 0 &&
+        BOSSES[e.boss.id] &&
+        BOSSES[e.boss.id].phases.some((p) =>
+          Object.keys(p.spells).some(
+            (s) => !BOSS_SPELLS[s].call && (BREAKS[s] || BREAKS[e.boss.id]).casts.includes(kind),
+          ),
+        ),
+    );
+  },
+
   // One ability, if one is ready and worth it now. Abilities this build or this run lacks are passed over.
   demoCast() {
     const may = globalThis.Run && Array.isArray(Run.abilities) && Run.abilities.length ? Run.abilities : null,
@@ -166,14 +207,14 @@ Object.assign(IsoGame.prototype, {
       ['nova', 2.2, 5],
       ['bloom', 2, 5],
     ]) {
-      if (!ready(kind) || !this[kind + 'At']) continue;
+      if (!ready(kind) || !this[kind + 'At'] || this.demoKeeps(kind)) continue;
       const at = this.demoCrowd(radius, least);
       if (at) {
         this[kind + 'At'](at[0], at[1]);
         return true;
       }
     }
-    if (ready('dawn')) {
+    if (ready('dawn') && !this.demoKeeps('dawn')) {
       let near = 0,
         hidden = 0;
       for (const e of this.enemies) {

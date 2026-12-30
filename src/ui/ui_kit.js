@@ -241,6 +241,22 @@
       ]);
       x.fill();
     },
+    // four corners round a point: the normal view again
+    frame(x, ink) {
+      L2(x, 2.5, ink);
+      for (let i = 0; i < 4; i++) {
+        x.beginPath();
+        x.moveTo(-8.4, -3);
+        x.lineTo(-8.4, -8.4);
+        x.lineTo(-3, -8.4);
+        x.stroke();
+        x.rotate(Math.PI / 2);
+      }
+      x.fillStyle = ink;
+      x.beginPath();
+      x.arc(0, 0, 2.4, 0, 7);
+      x.fill();
+    },
     bag(x, ink) {
       x.fillStyle = ink;
       x.beginPath();
@@ -878,6 +894,25 @@
       PX * 1.5,
     );
 
+  // The ring of light that runs off a medal when its gift has done something.
+  UIK.medalRing = (scene, d) =>
+    bake(
+      scene,
+      'uimedring_' + d,
+      d + 12,
+      d + 12,
+      (x) => {
+        x.translate(d / 2 + 6, d / 2 + 6);
+        x.shadowColor = 'rgba(255,214,120,0.9)';
+        x.shadowBlur = 5 * PX;
+        L2(x, 2.2, '#ffe6a0');
+        x.beginPath();
+        x.arc(0, 0, d / 2, 0, Math.PI * 2);
+        x.stroke();
+      },
+      PX * 1.5,
+    );
+
   // ---------- numbers ----------
   // Damage numbers are sprites of one painted alphabet (a bitmap font), so a new number costs no text painting at all.
   const CHARS = '0123456789+-.k!%× ';
@@ -957,14 +992,7 @@ UIK.capital = (s) => {
     .replace(/([a-z])([A-Z])/g, '$1 $2');
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
-UIK.short = (n) =>
-  n >= 1e6
-    ? (n / 1e6).toFixed(1) + 'm'
-    : n >= 1e4
-      ? Math.round(n / 1e3) + 'k'
-      : n >= 1e3
-        ? (n / 1e3).toFixed(1) + 'k'
-        : String(Math.round(n));
+UIK.short = shortNumber;
 
 Object.assign(IsoGame.prototype, {
   // Screen place (logical px) of a point on the 2D map plane, through the camera. Writes into out. false without a camera.

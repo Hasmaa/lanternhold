@@ -960,7 +960,7 @@
       for (const s of [-1, 1]) {
         const arm = joint(g, 2, 57, s * 26, [0, 0, 0.3], s > 0 ? PI : 0, 0, 0, 0, {
           roar: [s * -0.7, 0, 0.5],
-          cheer: [s * -0.3, 0, 2.6],
+          cheer: [s * -1.15, 0, 1.9],
           strike: [s * 0.1, 0, 0.9],
         });
         ball(arm, 9.6, clayD, 0, 0, 0);
@@ -1674,8 +1674,8 @@
           0.6,
           0,
           s > 0
-            ? { roar: [-0.35, 0, 0.5], cheer: [-0.2, 0, 1], strike: [0, 0, 0.35] }
-            : { roar: [0.6, 0, 0.7], cheer: [0.3, 0, 2.2], strike: [-0.1, 0, 1.1] },
+            ? { roar: [-0.35, 0, 0.5], cheer: [0.65, 0, 0.95], strike: [0, 0, 0.35] }
+            : { roar: [0.6, 0, 0.7], cheer: [1.7, 0, 0.3], strike: [-0.1, 0, 1.1] },
         );
         ball(a, 5.6, stone, 0, 0.6, 0, { s: [1, 0.8, 1] });
         lathe(
@@ -1782,6 +1782,20 @@
     }
     P.lean += -back * c.wind + fwd * c.strike - 0.09 * c.greet;
     P.crouch += dip * c.strike + 0.08 * c.wind;
+  };
+  // His spell was broken: folded over to one side and swaying, arms hanging, head down (c.droop, enemies.js). Nothing else he
+  // does looks like it: he walks upright and winds up tall, with his arms out.
+  const reel = (c) => {
+    c.droop = 0;
+    const P = c.P,
+      u = c.e && c.e.staggerUntil ? c.e.staggerUntil - c.now : 0;
+    if (u > 0 && !c.quiet) {
+      const k = Math.min(1, (STAGGER.ms - u) / 260) * Math.min(1, u / 420);
+      P.crouch += 0.3 * k;
+      P.lean += 0.42 * k + 0.05 * k * sin(c.now * 0.004);
+      P.side += (0.24 + 0.09 * sin(c.now * 0.0052)) * k;
+      c.droop = k;
+    }
   };
   const gather = (c, r, k, kind) => {
     if (c.quiet || c.wind < 0.04) return;
@@ -1957,9 +1971,9 @@
     tidemother: {
       pose(c) {
         const P = c.P;
-        sway(c, 0.08, 0.2, 0);
-        P.crouch = c.stun ? 0.08 : 0;
-        P.y = 2 + 2.2 * sin(c.now * 0.0017);
+        sway(c, 0.12, 0.2, 0);
+        P.crouch = (c.stun ? 0.08 : 0) - 0.3 * c.wind * c.wind; // the water rears up under her
+        P.y = 2 + 2.2 * sin(c.now * 0.0017) + 12 * c.wind * c.wind;
         P.fall = 0.025 * sin(c.now * 0.0013) - 0.06 * c.strike + 0.05 * c.wind;
         P.side = 0.03 * sin(c.now * 0.0011);
       },
@@ -2420,7 +2434,7 @@
       pose(c) {
         const P = c.P;
         sway(c, 0.1, 0.16, 0.1);
-        P.y = 1.5 + 1.8 * sin(c.now * 0.0013);
+        P.y = 1.5 + 1.8 * sin(c.now * 0.0013) + 9 * c.wind * c.wind; // he rises off the ground, his crook across him and the free hand high
         P.roar = Math.max(P.roar, c.spell === 'snuff' ? c.wind : 0);
         if (c.spell === 'snuff') P.lean -= 0.08 * c.wind;
       },
@@ -2720,5 +2734,12 @@
       lightBy: [0, 0.3, 1, 2.2],
     },
   };
+  for (const k in ACT) {
+    const pose = ACT[k].pose;
+    ACT[k].pose = (c) => {
+      pose(c);
+      reel(c);
+    };
+  }
   return { SPEC, BUILD };
 });

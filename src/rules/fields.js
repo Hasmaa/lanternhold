@@ -220,9 +220,12 @@ Object.assign(IsoGame.prototype, {
     f.bit = now;
     f.bites = (f.bites || 0) + 1;
     f.aim = Math.atan2(best.y - f.y, best.x - f.x);
+    const was = this.giftNow;
+    if (sp.gift) this.giftNow = sp.gift;
     this.damageEnemy(best, f.t.eff.damage * sp.mul, 'nature', { src: f.t });
     if (sp.poison) this.applyPoison(best, sp.poison, f.t.eff.poisonDps, f.t.eff.poisonDur, f.t);
     if (sp.root && f.bites % sp.root === 0) this.rootEnemy(best, 600, f.t);
+    this.giftNow = was;
     return true;
   },
 

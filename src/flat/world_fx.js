@@ -8,7 +8,7 @@
 // jsDelivr build that TowerRender uses, so the module is downloaded once. If three or WebGL fails, nothing shows
 // and the game runs unchanged.
 const WorldFX = (() => {
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js';
+  const THREE_URL = '../../vendor/three/three.module.js';
   const FX_KEY = 'td_world_fx_v1';
   // Effect switches, saved on this device. Toggle from the console with WorldFX.set('haze', false).
   const FX = { shafts: true, particles: true, haze: true };

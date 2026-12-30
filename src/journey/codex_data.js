@@ -24,7 +24,7 @@
       cannon: page(
         'Cannon',
         'Fires heavy shells into the thickest part of a crowd. Slow to load, so Bram does not like to waste one.',
-        'Best at a bend, where foes bunch up. It cannot hit fliers, so build something next to it that can.',
+        'Best at a bend, where foes bunch up. It cannot hit flyers, so build something next to it that can.',
       ),
       frost: page(
         'Frost',
@@ -44,7 +44,7 @@
       thorn: page(
         'Thorn',
         'Old Moss grows briars across the road. They poison foes that walk through and sometimes hold them in place.',
-        'Works best on slow, heavy foes, who stay in the briars longest. It cannot reach fliers and does little to packs.',
+        'Works best on slow, heavy foes, who stay in the briars longest. It cannot reach flyers and does little to packs.',
       ),
       beacon: page(
         'Beacon',
@@ -91,13 +91,13 @@
       ),
       'frost.B': page(
         'The Blizzard',
-        'Chills everything in reach at once, and makes it brittle.',
-        'Pair it with something that hits hard. Chilled foes take far more damage from it.',
+        'Each bolt also chills the foes next to its target. After Shatterfrost, the next arrow or shell on them does more.',
+        'Once it has Shatterfrost, put archers or cannons beside it.',
       ),
       'frost.C': page(
         'Black Ice',
         'Leaves patches of ice on the road. Foes that step on them slow down.',
-        'Put it near the gate, so foes are slow from the start. Fire nearby will melt the ice.',
+        'Put it near the gate, so foes are slow from the start.',
       ),
       'fire.A': page(
         'The Inferno',
@@ -105,8 +105,8 @@
         'Let it burn the front of a pack. The fire spreads to the rest.',
       ),
       'fire.B': page(
-        'The Brand',
-        'Throws faster and hits harder, one foe at a time. Cinder calls it practice.',
+        'The Ember',
+        'Throws faster and hits harder, one foe at a time.',
         'Take this when the target is large and you need it dead soon.',
       ),
       'fire.C': page(
@@ -122,7 +122,7 @@
       'lightning.B': page(
         'The Conductor',
         'Some of its strikes stun, so the foe stops for a moment.',
-        'Put it in front of a slow cannon, so the cannon gets a still target.',
+        'Put it in front of a slow cannon, so the cannon gets a still target. Each new stun on the same foe is shorter.',
       ),
       'lightning.C': page(
         'The Live Wire',
@@ -146,7 +146,7 @@
       ),
       'beacon.A': page(
         'The Quick Flame',
-        'The towers beside it fire faster. Better light means fewer fumbled arrows.',
+        'The towers beside it fire faster. Later its light reaches further, too.',
         'The more towers around it, the more it is worth. Leave room for them.',
       ),
       'beacon.B': page(
@@ -184,13 +184,13 @@
       ),
       'cannon.B4': page(
         'Skipping Shell',
-        'The shell bounces down the road and explodes at each stop, like a flat stone on water.',
+        'The shell bounces down the road like a flat stone on water, and explodes at each bounce.',
         'Point it down a long straight road, so every bounce hits someone.',
       ),
       'cannon.C4': page(
         'Chain Fuse',
         'When one mine goes off, it sets off the ones beside it.',
-        'Let the mines build up before a big wave. The first foe to step on one sets off the rest.',
+        'Good against a crowd. Only mines with a foe near them go off, so none are wasted.',
       ),
       'frost.A4': page(
         'Heart of Winter',
@@ -209,8 +209,8 @@
       ),
       'fire.A4': page(
         'Undying Flame',
-        'A fire that does not go out until the foe is dead. Cinder lit it from the lantern.',
-        'It does more damage the longer it burns, so tough foes suffer the most.',
+        'Its fire gets hotter the longer a foe burns. Cinder lit it from the lantern.',
+        'Use it on tough foes. Weak ones die before the fire gets hot.',
       ),
       'fire.B4': page(
         'Dragon Breath',
@@ -225,16 +225,16 @@
       'lightning.A4': page(
         'Endless Arc',
         'The lightning can hit the same foe more than once before it runs out.',
-        'Even a small group takes the full damage, because the bolt can jump back.',
+        'It needs at least two foes close together, so that the bolt can jump back and forth.',
       ),
       'lightning.B4': page(
         'Skybreaker',
         'Every few shots, one great bolt drops straight from the sky.',
-        'The great bolt comes at a steady beat. Hold strong foes in place while it counts.',
+        'The great bolt goes for the strongest foe nearby, so use it against champions and bosses.',
       ),
       'lightning.C4': page(
         'Storm Grid',
-        'Wires run to several towers at once and stun whatever walks under them. Birds have learned to fly around.',
+        'Wires run to several towers at once and stun whatever walks under them.',
         'It needs other towers to hold its wires. Spread them out on both sides of the road.',
       ),
       'thorn.A4': page(
@@ -250,12 +250,12 @@
       'thorn.C4': page(
         'Old Grove',
         'The small plants grow into trees. They live longer, hit harder and hold foes in place.',
-        'The trees last a long time, so you have more of them with every wave.',
+        'A tree grows where a poisoned foe dies, so plenty of small foes make plenty of trees.',
       ),
       'beacon.A4': page(
         'Answering Bell',
-        'When the bell rings, the towers around it fire a second time.',
-        'It repeats what is already good. Keep your slowest, heaviest tower beside it.',
+        'Every few shots, a tower beside it fires the same shot twice.',
+        'Repeating a heavy shot is worth more, so put your hardest-hitting tower beside it.',
       ),
       'beacon.B4': page(
         'Golden Hour',
@@ -342,7 +342,7 @@
       ),
       'lightning+thorn': page(
         'Thunder Vine',
-        'A vine that has grown up a lightning rod. Its shocks make poison do all its damage at once.',
+        'A vine that has grown up a lightning rod. Each hit makes a poisoned foe take some of its poison damage right away.',
         'Put a Thorn earlier on the road, so foes arrive already poisoned.',
       ),
     },
@@ -350,13 +350,13 @@
     reactions: {
       melt: page(
         'Melt',
-        'Something frozen gets hit by fire and cracks. Isolde calls it thermal shock.',
-        'Chill first, then burn. The one hit does far more than either alone.',
+        'Fire hits a chilled foe. That one hit does much more damage, and the chill is gone.',
+        'Slow, heavy fire hits gain the most. Let a frost tower hit the foe first.',
       ),
       superconduct: page(
         'Superconduct',
-        'Lightning on a chilled foe weakens its armour for a few seconds.',
-        'Use frost and lightning together against heavy armour.',
+        'Lightning on a chilled foe weakens it. For a few seconds, everything does more damage to it.',
+        'Build frost and lightning where they hit the same foes. All your other towers gain from it.',
       ),
       overload: page(
         'Overload',
@@ -365,8 +365,8 @@
       ),
       shatter: page(
         'Shatter',
-        'A frozen foe is brittle, and one heavy hit does extra damage.',
-        'Freeze, then hit hard. Arrows and shells do it best.',
+        'Frost from a tower with the Shatterfrost upgrade makes a foe brittle. The next arrow or shell does much more damage.',
+        'Put archers or cannons beside a frost tower that has Shatterfrost.',
       ),
       wildfire: page(
         'Wildfire',
@@ -399,7 +399,7 @@
       bloom: page(
         'Verdant Snare',
         'Moss puts one hand on the ground, and briars come up and hold everyone in the circle.',
-        'Every walker in the circle stands still. A meteor covers the same circle.',
+        'It holds everyone who walks, but not flyers. Drop a meteor on them while they stand still.',
       ),
       dawn: page(
         'Dawnlight',
@@ -411,13 +411,13 @@
     foes: {
       grunt: page(
         'Goblin',
-        'Ordinary foot soldiers. The King has forbidden them to touch the farms, and they mostly listen.',
-        'Nothing special about them, except that they never come alone.',
+        'Ordinary foot soldiers. The King has forbidden them to touch the farms.',
+        'One is easy to stop. They come in groups, so build something that hits several at once.',
       ),
       runner: page(
         'Runner',
-        'Fast and weak. It does not stop to fight, it just wants to reach your keep first.',
-        'Do not leave any stretch of road empty. A slow near the start works very well.',
+        'Fast, with little health. It wants to be the first one at your keep.',
+        'Slow it down near the start of the road. It also helps to have a quick tower close to the keep.',
       ),
       tank: page(
         'Brute',
@@ -437,7 +437,7 @@
       healer: page(
         'Mender',
         'It hums while it walks, and the foes around it heal.',
-        'Kill it first. A tower set to the weakest foe will often pick it.',
+        'Kill it first. Until it is dead, the others take much longer to kill.',
       ),
       flyer: page(
         'Gloomwing',
@@ -489,7 +489,7 @@
       ),
       warded: page(
         'Warded',
-        'Somebody chalked a protective sign on its back. Fire, frost and lightning do much less to it.',
+        'Somebody chalked a protective sign on its back. Fire, frost, lightning and thorns do much less to it.',
         'Use arrows and shells instead.',
       ),
       mending: page(
@@ -499,7 +499,7 @@
       ),
       volatile: page(
         'Volatile',
-        'It fizzes when it walks. The others keep their distance, and so should your towers.',
+        'It fizzes when it walks, and the others keep their distance.',
         'It bursts when it dies and silences the towers beside it. Kill it from far away.',
       ),
     },
@@ -508,27 +508,27 @@
       warden: page(
         'The Warden',
         "He leads the King's army. For forty years he wrote down the day spring came to Hearthrock, and it was always too early. Before an attack he sends a note, so that people can leave the keep in time.",
-        'His shield wall blocks arrows and shells. Fire, frost and lightning go straight through it.',
+        'When he raises his shield, hit him with an ability, or with several fire, frost and lightning towers. The attack breaks, and for a moment he stands still and takes more damage.',
       ),
       tidemother: page(
         'The Tidemother',
         'She lives in the bay of Saltmarsh. When the ice came she held the tide in, because shallow water freezes to the bottom and her young would have frozen with it. She believes Hearthrock sent the ice, and she is right.',
-        'She heals in the rain unless she is burning. Keep her on fire, and keep your towers apart.',
+        'A meteor on her, or hits from several fire towers, breaks the wave before it falls. She heals in the rain unless she is burning.',
       ),
       kiln: page(
         'The Kiln Giant',
         'When the mountain went cold he heated the whole town for one winter, until the last boat had left. He knows which island the snow came from.',
-        'Frost cracks his armour. While he is chilled he cannot repair it.',
+        'Frost cracks his armour, and while he is chilled he cannot repair it. A frost nova, or hits from several frost towers, breaks his attacks.',
       ),
       briar: page(
         'The Briar Queen',
         'Five Keepers asked her to guard the paper they had signed, because they did not trust each other with it. She still does. The hedge around her garden is taller than the keep.',
-        'She roots your towers and fills the road with tar slimes. Fire is the answer to both.',
+        'When her roots grab your towers, click each of them to cut it free. Do it in time, and she stands still for a moment and takes more damage. Use fire on her thorns and on the tar slimes.',
       ),
       king: page(
         'The Hollow King',
-        "His island took the winter for all five, for one year. Then it was Hearthrock's turn, and Hearthrock asked for one more year, every year. When his last neighbour left, he set out to put out every lantern, so that each island would get its own winter back.",
-        'He puts out lights. Spread your towers, keep Beacons among them, and be ready for his Shades.',
+        "His island took the winter for all five, for one year. Then it was Hearthrock's turn, and Hearthrock asked for one more year, every year. When his last neighbour left, he decided to put out every lantern, so that each island would get its own winter back.",
+        'He darkens towers, and they stop firing. Dawnlight, a meteor on him or a new Beacon in the dark circle breaks the attack. Towers beside a Beacon come back in half the time.',
       ),
     },
 
@@ -550,7 +550,7 @@
       ),
       watch: page(
         'Watchtower',
-        'From the top you can see the whole road. The stairs went first, and after that nobody saw much.',
+        'From the top you can see the whole road. The stairs have collapsed, so nobody has been up there for years.',
         'Build towers around it, best of all those that shoot slowly and hit hard.',
       ),
       shrine: page(
@@ -565,7 +565,7 @@
       ),
       ballista: page(
         'Old ballista',
-        'A crossbow the size of a rowing boat. Someone has replaced the rope recently.',
+        'A crossbow the size of a rowing boat. All it needs is a new rope.',
         'It hits flying foes too, and it always picks the one with the most health.',
       ),
     },
@@ -577,7 +577,7 @@
       ),
       saltmarsh: page(
         'Saltmarsh',
-        'Half land, half water, with a town on stilts. The harbour has written down the weather every day for a hundred years. The tide stopped when the lantern went out.',
+        'Half land, half water, with a town on stilts. The harbour has written down the weather every day for a hundred years. The tide has been wrong since the lantern went out.',
         'There is less ground to build on, and more foes that fly. Keep something that can hit them.',
       ),
       cinderpeak: page(
@@ -587,20 +587,20 @@
       ),
       thornwood: page(
         'Thornwood',
-        'An old, dark forest with a rose garden in the middle. The five Keepers signed their agreement there, because it was the same distance from everyone.',
+        'An old, dark forest with a rose garden in the middle. The five Keepers signed their agreement there.',
         'Two roads become one. Build where they meet, and you guard both.',
       ),
       throne: page(
         'The Hollow Throne',
-        "The King's island. Nine hundred people lived here once. It has had the winter of five islands every year for forty years, and now there is one house left with a light in it.",
-        'He puts out lights, so do not build all your towers in one place.',
+        "The King's island. Nine hundred people lived here once. It has had the winters of the other islands on top of its own, and now there is one house left with a light in it.",
+        'The King can stop several towers at once, so do not build them all in one place.',
       ),
     },
 
     seasons: {
       winter: page(
         'Winter',
-        "The year starts here, with snow on the ground and long nights. How long it lasts depends on your lantern, and on everyone else's.",
+        'The year starts here, with snow on the ground and long nights.',
         'Cold lasts longer in the snow. A good time to rely on Frost.',
       ),
       spring: page(
@@ -644,40 +644,40 @@
       storm: page(
         'Storm',
         'Thunder and lightning. Tamsin forecast it, and is outside making sure.',
-        'Lightning is at its best, and your other towers fire slower. Give it a crowd.',
+        'Lightning does more damage, but every tower fires a little slower.',
       ),
       snow: page(
         'Snow',
         'Deep snow on the road. Everybody walks slower, foes included.',
-        'Foes are slower and the cold lasts longer. Good weather for freezing and shattering.',
+        'Foes are slower and the cold lasts longer. Good weather for frost towers.',
       ),
       heat: page(
         'Heatwave',
         'So hot that the air shimmers. The archers have asked for a roof.',
-        'Fire burns hotter and everybody walks faster. Cover the far end of the road.',
+        'Fire burns hotter, but the foes walk faster. Slow them down early.',
       ),
     },
 
     cast: {
       lumen: page(
         'Lumen',
-        'The light in your lantern. Lumen pushes winter off the island, and has always known where it goes. Nobody asked until now.',
-        'If Lumen sounds worried, look at the end of the road.',
+        'The light in your lantern. Orrin looked after Lumen for forty years. Now it is your turn.',
+        'Lumen gives you a gift when a season ends.',
       ),
       wren: page(
         'Wren',
-        'Captain of the archers. Wren asks the question everyone else is avoiding, and then asks it again.',
-        'Wren speaks up first when a new kind of foe appears. It is worth listening.',
+        'Captain of the archers. Wren says what everyone else is only thinking.',
+        'Archers are the cheapest towers that can hit flyers.',
       ),
       bram: page(
         'Bram',
         'Gunner on Hearthrock for forty years. Bram trusted the last Keeper, Orrin, and rowed his letters over every autumn without asking what was in them.',
-        'Stand on the left. That is the good ear.',
+        'Cannons cannot hit anything that flies. Bram has tried.',
       ),
       isolde: page(
         'Isolde',
         'Studies ice. Isolde came for one winter to find out why the lantern burns so little oil, and stayed until the numbers added up.',
-        'When Isolde suggests something, it has already been tested. Twice.',
+        'Build frost near fire or lightning. Together they set off a reaction.',
       ),
       cinder: page(
         'Cinder',
@@ -687,24 +687,24 @@
       tamsin: page(
         'Tamsin',
         'Sells weather forecasts to ships from the pier on Saltmarsh. Tamsin noticed years ago that the snow clouds all go east, and assumed that someone else had, too.',
-        'Rain or chilled foes: both make lightning stronger.',
+        'Lightning does more damage in the rain, and jumps further between chilled foes.',
       ),
       moss: page(
         'Old Moss',
         'A gardener from Thornwood, who carried the chairs out on the day the five Keepers signed. Moss remembers who sat where.',
-        'Plant thorns early. They need time to grow.',
+        'Thorns work best on big, slow foes.',
       ),
       king: page(
         'The Hollow King',
         'Keeper of the fifth lantern. His island went first because he offered. They call him Hollow because there is nobody left there for him to rule.',
-        'He used to be a Keeper. He will go for your lights.',
+        'Keep a Beacon beside your best towers. When he stops them, they start again in half the time.',
       ),
     },
   };
 
   const KINDS = [
     { id: 'towers', name: 'Towers' },
-    { id: 'branches', name: 'Branches' },
+    { id: 'branches', name: 'Paths' },
     { id: 'masteries', name: 'Masteries' },
     { id: 'fusions', name: 'Fusions' },
     { id: 'reactions', name: 'Reactions' },

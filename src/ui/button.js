@@ -6,7 +6,7 @@
 // Button with explicit states: normal, hover (lighter, slightly larger), pressed (0.97 and darker), disabled (dimmed,
 // with a tip explaining why), selected (gold outline) and, for toggles, on or off (a small lamp).
 // opts: w, h, size (font), tone ('normal' | 'primary' | 'toggle'), icon, iconSize, key (key cap), hint (hover label),
-// align, parent (a Container that takes the parts).
+// align, parent (a Container that takes the parts), room (how far the place for a finger may reach over it: fingerBox).
 class UIButton {
   constructor(scene, x, y, w, label, cb, depth, opts = {}) {
     this.scene = scene;
@@ -54,8 +54,9 @@ class UIButton {
       .setDepth(depth + 1)
       .setVisible(!!opts.icon);
     this.cap = opts.key ? UIK.key(scene, 0, 0, opts.key, depth + 1, this.tone === 'primary' ? 'gold' : 'dark') : null;
+    const at = fingerBox(x, y, w, this.h, opts.room);
     this.zone = scene.add
-      .zone(x, y, w, this.h)
+      .zone(at.x, at.y, at.w, at.h)
       .setOrigin(0)
       .setDepth(depth + 2)
       .setInteractive({ useHandCursor: true });

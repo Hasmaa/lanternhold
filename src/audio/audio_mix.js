@@ -72,7 +72,7 @@
     hover: { pri: 20, bus: 'ui', loud: 'hover', db: 0 },
   };
   // Sounds whose category in the mix differs from their recipe's (alerts are 'action' recipes, hover is 'ui').
-  const ID_CAT = { wave_start: 'alert', leak: 'alert', swell: 'alert', ui_hover: 'hover' };
+  const ID_CAT = { wave_start: 'alert', leak: 'alert', lives_low: 'alert', swell: 'alert', ui_hover: 'hover' };
   const catOf = (id, recCat) => ID_CAT[id] || (CATS[recCat] ? recCat : 'ui');
   const targetDb = (cat) => {
     const c = CATS[cat] || CATS.ui;
@@ -125,6 +125,9 @@
       // left out instead: nobody misses it, but everybody hears a cut), and the same sound keeps this many ms
       // between two starts, give or take a quarter, so a row of archers is never a machine gun.
       this.gap = { shot: 125, impact: 115, step: 190, sig: 260, status: 170, fall: 90, reaction: 210 };
+      // Faster game, same number of sounds: at x3 three times as much happens, but the ear is no quicker. The gaps
+      // and the windows of the texture sounds widen with the speed (setSpeed), so a fight stays a texture.
+      this.pace = 1;
       this.nextOk = new Map();
       this.rand = Math.random;
       this.densityMs = 150;
@@ -182,9 +185,10 @@
     // Decides whether a sound may start now. Returns null (dropped) or { gain, steal: [voices to fade out] }.
     admit(id, cat, pri, now) {
       this.prune(now);
-      const c = cat;
+      const c = cat,
+        gap = (this.gap[c] || 0) * this.pace; // set for the texture of a fight only
       const lim = this.rate[c];
-      if (lim && this.count('cat:' + c, now, lim[1]) >= lim[0]) {
+      if (lim && this.count('cat:' + c, now, lim[1] * (gap ? this.pace : 1)) >= lim[0]) {
         this.stats.limited++;
         return null;
       }
@@ -195,8 +199,7 @@
         this.stats.dropped++;
         return null;
       }
-      const gap = this.gap[c],
-        next = gap ? this.nextOk.get(id) : undefined;
+      const next = gap ? this.nextOk.get(id) : undefined;
       if (next > now && next < now + 2 * gap) {
         this.stats.limited++;
         return null;
@@ -707,8 +710,13 @@
     boss: { combat: -4, ambience: -3, music: -2.5 },
     ability: { combat: -3, ambience: -2, music: -1.5 },
     alert: { combat: -4, ambience: -2.5, music: -1.5 },
-    spell: { combat: -2.5, ambience: -1.5, music: -1 },
+    spell: { combat: -4, ambience: -1.5, music: -1 },
+    act: { combat: -3, ambience: -1.5 },
   };
+  // What the player just did or won is heard over the fight too (these play on the interface bus). Not its small
+  // notes: a coin or a mallet never moves the mix.
+  const ACTS =
+    /^(build|upgrade|sell|merge|mastery|repair|wave_clear|wave_call|achievement|unlock|boon_(offer|pick|fabled))$/;
 
   // ---------- the graph ----------
   const GROUPS = ['master', 'music', 'ambience', 'sfx', 'combat', 'ability', 'ui'];
@@ -721,6 +729,7 @@
     muted: false,
     hidden: false,
     speedTrimDb: 0,
+    pace: 1,
     season: 1,
     kind: 'clear',
     zoom: 1,
@@ -746,6 +755,7 @@
     constructor(ctx) {
       this.ctx = ctx;
       this.pool = new VoicePool();
+      this.pool.pace = state.pace;
       const c = ctx;
       const gain = (v) => {
         const g = c.createGain();
@@ -1081,7 +1091,7 @@
     }
     // An important voice makes room for itself while its main part sounds.
     openWindow(v) {
-      const w = WINDOWS[v.cat];
+      const w = WINDOWS[v.cat] || (ACTS.test(v.id) && WINDOWS.act);
       if (!w) return;
       const ms = clamp((v.full || v.end - v.start) * 0.55, 200, 1300);
       for (const k in w) this.duck(k, w[k], ms, v.start / 1000);
@@ -1248,6 +1258,8 @@
     },
     setSpeed(speed) {
       state.speedTrimDb = speed > 1.5 ? -1.5 : 0;
+      state.pace = 1 + 0.7 * clamp(speed - 1, 0, 2);
+      if (this.live) this.live.pool.pace = state.pace;
     },
     // A snapshot for the ?audiodebug overlay and the tests.
     debug() {

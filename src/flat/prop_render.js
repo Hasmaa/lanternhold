@@ -5,7 +5,7 @@
 // trunk or the stone, so iso.js can place it with setOrigin(ox, oy) and lean trees from that point.
 // Nothing is rendered per frame. Only starts in a browser; in Node init() resolves false and nothing is built.
 const PropRender = (() => {
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js';
+  const THREE_URL = '../../vendor/three/three.module.js';
   const S = 3; // canvas pixels per logical unit (1 unit = 1 logical px, as in the 2D art)
   const PAD = 3; // logical margin around each model
   const SPRITE = { scale: S, pad: PAD };

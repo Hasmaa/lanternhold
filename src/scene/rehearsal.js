@@ -22,7 +22,7 @@ class HudRehearsal extends IsoGame {
     this.pictured = 0;
     this.settingsBtn = null;
     const D = (this.dock = this.dockLayout());
-    const cards = D.types.map((type) => () => this.makeTowerCard(type, 0, 0, D.card, D.h - 10, D.stack)),
+    const cards = D.types.map((type) => () => this.makeTowerCard(type, 0, 0, D.card, D.cardH - 10, D.stack)),
       panel = () => this.buildPanel();
     this.parts = dock
       ? [...cards, panel]

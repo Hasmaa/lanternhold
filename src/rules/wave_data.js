@@ -11,19 +11,19 @@
 // Health of each wave's foes: this x hpMul(wave) x their base health x the difficulty. Found with tools/balance.js,
 // because how hard a wave is depends on its mix: packs melt under splash, brutes and menders do not.
 globalThis.WAVE_TOUGHNESS = {
-  hearthrock: [1.37, 1.04, 1.13, 1.63, 2.15, 0.84, 2.02, 2.74, 1.56, 1.59, 2.52, 0.87],
-  saltmarsh: [1.51, 1.27, 1.27, 1.63, 1.49, 1.3, 2.64, 1.74, 2.96, 1.74, 2.15, 1.74],
-  cinderpeak: [1.05, 1.53, 1.53, 1.43, 1.36, 1.85, 1.61, 3.09, 1.4, 2.64, 1.81, 2.42],
-  thornwood: [0.8, 0.93, 0.85, 1.24, 1.54, 0.82, 1.93, 0.71, 1.46, 1.2, 0.93, 0.8],
-  throne: [0.78, 0.78, 0.78, 0.78, 0.89, 0.78, 0.78, 2.13, 0.78, 1.84, 1.92, 1.06],
+  hearthrock: [1.3, 1.1, 0.7, 1.1, 1.6, 0.6, 1.4, 2.3, 0.95, 1.35, 1.75, 0.7],
+  saltmarsh: [1.4, 1.2, 1.2, 2, 1.55, 1.15, 2.95, 2.45, 2.35, 3.05, 1.95, 1.65],
+  cinderpeak: [1.05, 1.2, 1.25, 1.25, 2.4, 1.65, 2.6, 4, 1.65, 3.05, 3.8, 2],
+  thornwood: [0.8, 0.9, 0.8, 1.4, 1.45, 0.7, 1.95, 2.2, 1.8, 1.6, 2.25, 1.1],
+  throne: [0.6, 0.8, 0.6, 1.2, 1.2, 1.35, 1.8, 3.4, 1.05, 2.4, 3.35, 1.15],
 };
 // Health of the bosses at waves 6 and 12 (before the difficulty).
 globalThis.BOSS_HP = {
-  hearthrock: [1650, 5900],
-  saltmarsh: [2400, 6720],
-  cinderpeak: [3450, 16700],
-  thornwood: [1600, 5290],
-  throne: [1155, 9080],
+  hearthrock: [1150, 3850],
+  saltmarsh: [2200, 6450],
+  cinderpeak: [3200, 14000],
+  thornwood: [1500, 7000],
+  throne: [2000, 10500],
 };
 
 globalThis.ISLAND_WAVES = {
@@ -47,7 +47,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Shieldbearers',
       idea: 'elements beat shields',
-      line: 'Shields block half of every arrow and shell. Use fire, frost and lightning.',
+      line: 'Shields block half of every arrow and shell. Use fire and frost.',
       groups: [
         ['grunt', 8, 800],
         ['shield', 5, 1300, 2600],
@@ -116,7 +116,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Vanguard',
       idea: 'mix your towers',
-      line: 'Every kind of foe so far. You need more than one kind of tower.',
+      line: 'Goblins, shields, brutes and menders together. You need more than one kind of tower.',
       groups: [
         ['tank', 6, 1800],
         ['shield', 8, 1000, 800],
@@ -248,9 +248,9 @@ globalThis.ISLAND_WAVES = {
       ],
     },
     {
-      name: 'Spring Tide',
+      name: 'High Water',
       idea: 'everything the marsh has',
-      line: 'Everything from the marsh at once.',
+      line: 'Biters, Tar Slimes, shields and Gloomwings, all at once.',
       groups: [
         ['swarm', 7, 1200, 0],
         ['splitter', 6, 1500, 1500],
@@ -284,7 +284,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Something Below',
       idea: 'burrowers',
-      line: 'Burrowers dig under your towers and come up behind them. A chilled one cannot dig.',
+      line: 'Burrowers dig past your towers and come up further along the road. A chilled one cannot dig.',
       groups: [
         ['grunt', 7, 850],
         ['digger', 5, 1500, 2500],
@@ -293,7 +293,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Molefolk',
       idea: 'depth of defence',
-      line: 'More of them. Put towers where they come up, not only where they go down.',
+      line: 'More Burrowers. Put towers where they come up, not only where they dig down.',
       groups: [
         ['digger', 7, 1200],
         ['runner', 6, 550, 3500],
@@ -323,7 +323,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'The Young Giant',
       idea: 'frost cracks plates',
-      line: 'His armour stops arrows and shells until frost cracks it.',
+      line: 'His armour stops most of every arrow and shell until frost cracks it.',
       groups: [
         ['digger', 5, 1300],
         ['shield', 6, 1000, 1500],
@@ -343,7 +343,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Ember Rush',
       idea: 'speed with elites',
-      line: 'Runners and biters, and the swift ones are very swift.',
+      line: 'Runners and biters, and some of the runners are swift. Slow them down.',
       groups: [
         ['runner', 12, 420],
         ['swarm', 5, 1500, 1500],
@@ -364,7 +364,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Volatile Company',
       idea: 'kill them away from towers',
-      line: 'The glowing ones burst when they die, and silence whatever stands beside them.',
+      line: 'The volatile ones burst when they die, and towers beside them cannot fire for a moment.',
       groups: [
         ['grunt', 8, 700],
         ['grunt', 6, 1300, 1500, { affix: 'volatile' }],
@@ -375,7 +375,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'The Mountain Moves',
       idea: 'everything the peak has',
-      line: 'Everything from the mountain at once.',
+      line: 'Burrowers, brutes, sappers and biters, all at once.',
       groups: [
         ['digger', 9, 950],
         ['tank', 6, 1500, 1500],
@@ -409,7 +409,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Forked Tongue',
       idea: 'one road at a time',
-      line: 'Runners take the north road, shields the south.',
+      line: 'Runners take one road, shields the other.',
       groups: [
         ['runner', 8, 600, 1500, { lane: 0 }],
         ['shield', 5, 1200, 0, { lane: 1 }],
@@ -448,7 +448,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'The First Thorn',
       idea: 'rooted towers',
-      line: 'Her roots hold your towers. Have more than one that can reach her.',
+      line: 'A young Briar Queen. Her roots hold your towers, so have more than one that can reach her.',
       groups: [
         ['grunt', 8, 700, 0, { lane: 1 }],
         ['splitter', 3, 2200, 1500, { lane: 0 }],
@@ -514,7 +514,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'The Briar Queen',
       idea: 'the island boss',
-      line: 'She roots your towers and sends tar slimes ahead of her. Use fire.',
+      line: 'Her roots grab your towers, and she sends out tar slimes. Use fire.',
       groups: [
         ['shield', 6, 950, 0, { lane: 0 }],
         ['wraith', 5, 1400, 1500, { lane: 1 }],
@@ -576,7 +576,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Hollow Choir',
       idea: 'support in depth',
-      line: 'Menders and banners walk behind the brutes. Kill those first.',
+      line: 'Menders and banners walk behind the brutes. Kill the menders and banners first.',
       groups: [
         ['tank', 5, 1700, 0, { lane: 0 }],
         ['healer', 4, 1900, 1000, { lane: 0 }],
@@ -597,7 +597,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Tar and Feathers',
       idea: 'ground and sky, tougher',
-      line: 'Tar Slimes on the road, warded Gloomwings above. Fire for the slimes, arrows for the rest.',
+      line: 'Tar Slimes on the road, Gloomwings above, some of them warded. Use fire on the slimes and arrows on the rest.',
       groups: [
         ['splitter', 7, 1400, 0, { lane: 0 }],
         ['flyer', 4, 1300, 1000, { lane: 1, affix: 'warded' }],
@@ -617,7 +617,7 @@ globalThis.ISLAND_WAVES = {
     {
       name: 'Household Knights',
       idea: 'elite column, champion',
-      line: 'The house guard. Every one of them is an elite.',
+      line: "The King's own guard. The brutes are either warded or stout.",
       groups: [
         ['tank', 3, 2200, 0, { lane: 0, affix: 'warded' }],
         ['tank', 3, 2200, 1100, { lane: 1, affix: 'stout' }],

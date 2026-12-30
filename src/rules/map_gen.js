@@ -732,5 +732,6 @@ function placeRuins(rnd, biome, map) {
 function genMap(rnd, biome = currentBiome()) {
   const map = ISLANDS[biome] ? genIsland(rnd, biome) : genHearthrock(rnd);
   map.ruins = placeRuins(rnd, biome, map);
+  map.grounds = placeGrounds(rnd, biome, map);
   return map;
 }

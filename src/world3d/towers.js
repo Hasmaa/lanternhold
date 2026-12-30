@@ -77,6 +77,7 @@
       ironD: m('iron', 0x30343f, 0.5, 0.65),
       steel: m('iron', 0xb4bccb, 0.28, 0.8),
       gold: m('brass', 0xffb932, 0.24, 0.75, 0, 0.5),
+      crown: m('plain', 0xffc52e, 0.3, 0.35, 0.22, 0), // bright from every side: it is a sign, not a part
       bronze: m('brass', 0xcd7f36, 0.32, 0.72, 0, 0.45),
       bronzeD: m('brass', 0x8f5226, 0.4, 0.7),
       copper: m('brass', 0xe2733a, 0.27, 0.75, 0, 0.3),
@@ -135,7 +136,15 @@
     return g;
   }
   // Box with chamfered edges, centred on the origin.
+  // Towers repeat the same boxes many times, on four sides; the shapes are shared while one model is built.
+  const boxes = new Map();
   function chamfer(w, h, d, b) {
+    const key = w + ' ' + h + ' ' + d + ' ' + b;
+    let g = boxes.get(key);
+    if (!g) boxes.set(key, (g = cutBox(w, h, d, b)));
+    return g;
+  }
+  function cutBox(w, h, d, b) {
     const H = [w / 2, h / 2, d / 2],
       P = [],
       S = [-1, 1],
@@ -365,14 +374,16 @@
   // ---------- parts: one instanced mesh each ----------
   const LIVE = [];
   // W.merge plus the per-vertex data the solid shader needs (see the top of the file). src = [height, element] of the tower's light.
-  function bakeGeo(group, src = [0, 0]) {
+  const bakeGeo = (group, src) => W.drain(bakeWork(group, src));
+  function* bakeWork(group, src = [0, 0]) {
     const tags = [],
       box = new T.Box3(),
       all = new T.Box3().setFromObject(group),
       c = new T.Vector3(),
       sz = new T.Vector3(),
       H = Math.max(1, all.max.y - all.min.y);
-    const geo = W.merge(group, {
+    yield;
+    const geo = yield* W.mergeWork(group, {
       flat: false,
       tag(o, n) {
         box.setFromObject(o);
@@ -391,6 +402,7 @@
         ]);
       },
     });
+    yield;
     const N = geo.attributes.position.count,
       A = new Float32Array(N * 4),
       B = new Float32Array(N * 4);
@@ -1197,6 +1209,19 @@
         MATS.tint,
         { cast: false },
       ),
+      // The gold star of a last upgrade: five points, thick in the middle, one unit from the middle to a point.
+      star: one((k) => {
+        const g = [];
+        for (let i = 0; i < 10; i++) {
+          const at = (j) => {
+            const a = Math.PI / 2 + (j / 10) * TAU,
+              r = j % 2 ? 0.5 : 1;
+            return [Math.cos(a) * r, Math.sin(a) * r, 0];
+          };
+          g.push(...at(i), ...at(i + 1), 0, 0, 0.36, ...at(i + 1), ...at(i), 0, 0, -0.36);
+        }
+        k.add(geoFrom(g), m('plain', 0xffbe1e, 0.4, 0, 0.6, 0));
+      }, MATS.solid),
       scaffold: one((k) => {
         for (const x of [-1, 1])
           for (const z of [-1, 1]) k.beam([x * 17, 0, z * 17], [x * 16, 40, z * 16], 1.3, M.pale);
@@ -3586,9 +3611,34 @@
         y - 9,
         0,
       );
-    return { solid: k, ice, at };
+    const out = { solid: k, ice, at },
+      sp = specialOf(m.type, el);
+    if (sp && CREST.build[sp]) {
+      out.special = sp;
+      out.size = crestSize(m);
+      CREST.build[sp]({ a: (out.a = kit()), b: (out.b = kit()), ice: (out.c = kit()), ...out.size });
+    }
+    return out;
   }
 
+  // The free height over a tower: above its head, and above its crest when it is fused with el.
+  const crownY = (m, el) => {
+    const f = el && CREST.peak[specialOf(m.type, el)];
+    return Math.max(headTop(m), f ? f(crestSize(m)) : 0);
+  };
+  const specialOf = (a, b) => {
+    const d = mergeDef(a, b);
+    return d && d.special;
+  };
+  // What a crest has to go round: see towers_fused.js.
+  const crestSize = (m) => ({
+    r: Math.max(13, Math.min(19, m.rim[0])),
+    y: m.rim[1],
+    h: m.h,
+    top: Math.min(96, headTop(m)),
+    cloud: m.type === 'lightning' && (m.cloud || m.has('A4')) ? m.yT + 22 : 0, // where a thundercloud over the tower begins
+    nest: (m.type === 'archer' && m.nest) || 0, // the height of the hawk's perch
+  });
   const MODEL = { archer, cannon, frost, fire, lightning },
     cache = new Map(),
     fused = new Map();
@@ -3612,13 +3662,24 @@
       m.seen = clock;
       return m;
     }
+    return W.drain(ahead && ahead.key === key ? ahead.work : modelWork(key, type, ids));
+  }
+  let ahead = null; // { key, work }: the model that is being made ahead of time, see warm
+  function* modelWork(key, type, ids) {
     const has = (id) => ids.includes(id),
-      d = MORE.grow(type, MODEL[type](has, ids.length), has),
-      out = { ...d, type, has, L: ids.length };
-    for (const n of SOLID)
-      out[n] =
-        d[n] && d[n].g.children.length ? makePart(bakeGeo(d[n].g, n === 'body' ? d.src : undefined), MATS.solid) : null;
-    for (const n of ICE) out[n] = d[n] && d[n].g.children.length ? makePart(bakeGeo(d[n].g), MATS.ice) : null;
+      raw = MODEL[type](has, ids.length);
+    yield;
+    const d = MORE.grow(type, raw, has),
+      out = { ...d, type, has, L: ids.length },
+      geo = {};
+    yield;
+    for (const n of [...SOLID, ...ICE]) {
+      out[n] = null;
+      if (d[n] && d[n].g.children.length) geo[n] = yield* bakeWork(d[n].g, n === 'body' ? d.src : undefined);
+    }
+    boxes.clear();
+    // The parts join the ones that are drawn all together, when nothing can go wrong any more.
+    for (const n in geo) out[n] = makePart(geo[n], ICE.includes(n) ? MATS.ice : MATS.solid);
     if (out.body) out.body.still = true; // it never turns or moves, see trim.js
     out.seen = clock;
     out.own = [...SOLID, ...ICE].map((n) => out[n]).filter(Boolean);
@@ -3626,18 +3687,32 @@
     cache.set(key, out);
     return out;
   }
+  const fuseKey = (m, el) => keyOf(m.type, NODES.filter(m.has)) + '|' + el;
+  function* fusionWork(key, m, el) {
+    const d = fusion(m, el),
+      geo = {};
+    yield;
+    for (const n of ['solid', 'ice', 'a', 'b', 'c'])
+      geo[n] = d[n] && d[n].g.children.length ? yield* bakeWork(d[n].g) : null;
+    if (W.packSoon) for (const n in geo) if (geo[n]) W.packSoon(geo[n]);
+    fused.set(key, {
+      solid: geo.solid && makePart(geo.solid, MATS.solid),
+      ice: geo.ice && makePart(geo.ice, MATS.ice),
+      crest: d.special && {
+        special: d.special,
+        size: d.size,
+        a: geo.a && makePart(geo.a, MATS.solid),
+        b: geo.b && makePart(geo.b, MATS.solid),
+        ice: geo.c && makePart(geo.c, MATS.ice),
+      },
+      at: d.at,
+      seen: clock,
+    });
+  }
   function fusionOf(m, el) {
-    const key = keyOf(m.type, NODES.filter(m.has)) + '|' + el;
-    if (!fused.has(key)) {
-      const d = fusion(m, el);
-      fused.set(key, {
-        solid: d.solid.g.children.length ? makePart(bakeGeo(d.solid.g), MATS.solid) : null,
-        ice: d.ice.g.children.length ? makePart(bakeGeo(d.ice.g), MATS.ice) : null,
-        at: d.at,
-      });
-    }
+    const key = fuseKey(m, el);
+    if (!fused.has(key)) W.drain(ahead && ahead.key === key ? ahead.work : fusionWork(key, m, el));
     const f = fused.get(key);
-    if (!f.seen && W.packSoon) for (const p of [f.solid, f.ice]) if (p) W.packSoon(p.geo);
     f.seen = clock || 1e-6;
     return f;
   }
@@ -3674,7 +3749,7 @@
     for (const [k, f] of fused)
       if (clock - f.seen > KEEP) {
         fused.delete(k);
-        release([f.solid, f.ice]);
+        release([f.solid, f.ice, ...(f.crest ? [f.crest.a, f.crest.b, f.crest.ice] : [])]);
         return;
       }
     for (const [k, m] of cache)
@@ -3730,6 +3805,13 @@
       halo(x, y, z, s * 2.4, C.violet, 0.5);
     }
   }
+  const CALM = { up: 0, sq: 0, cheer: 0, duck: 0 };
+  // Somebody who cheers turns to the camera and jumps; i keeps two of them out of step.
+  const toUs = (yaw) => {
+    const d = (Math.PI / 4 - yaw) % TAU;
+    return (d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d) * S.cheer;
+  };
+  const jump = (i) => S.cheer * 4.2 * Math.abs(Math.sin(S.time * 8.4 + i * 1.3));
   const crew = (p, x = 0, y = 0, z = 0, ry = 0, rz = 0) => put(p, x, y, z, ry, rz, 1, 1, 0, 0); // people do not freeze or burn
   const SLEEVE = {
     green: [0.1, 0.25, 0.05],
@@ -3754,11 +3836,23 @@
       hit = Math.exp(-S.since / 110) * (S.since < 900 ? 1 : 0),
       br = Math.sin(S.time * 1.9 + i) * 0.12;
     s *= 1.12;
-    stand(x, y, z, S.yaw + look, s, 0.07 * hit - 0.05 * ss(0.5, 0.9, d) * (1 - low), 0, s * (1 + 0.012 * br));
+    const ch = S.cheer,
+      dk = S.duck,
+      turn = S.yaw + look;
+    stand(
+      x,
+      y + jump(i),
+      z,
+      turn + toUs(turn),
+      s,
+      0.07 * hit - 0.05 * ss(0.5, 0.9, d) * (1 - low) - 0.2 * dk,
+      0,
+      s * (1 + 0.012 * br - 0.34 * dk),
+    );
     crew(P.bowmen[team]);
     const pull = ss(0.5, 0.9, d) * (1 - low * 0.8),
-      gx = 6.6 - low * 2.2 + hit * 0.8,
-      gy = 10.2 - low * 3.6 + br,
+      gx = lerp(6.6 - low * 2.2 + hit * 0.8, 3.4, ch), // the bow goes up for a cheer
+      gy = lerp(10.2 - low * 3.6 + br, 18.4, ch),
       gz = -0.5,
       tilt = 0.06 * hit - low * 0.5;
     X.e.set(0.12, 0, tilt, 'YXZ');
@@ -3769,6 +3863,9 @@
     let hx = lerp(d < 0.45 && S.idle < 0.5 ? lerp(gx - 9, rest, ss(0.24, 0.45, d)) : nock, -3.4, qk),
       hy = lerp(gy, 14.6, qk),
       hz = lerp(gz + 0.2, 2.6, qk);
+    hx = lerp(hx, 1.4 + Math.sin(S.time * 11 + i) * 1.6, ch);
+    hy = lerp(hy, 17.4, ch);
+    hz = lerp(hz, 5, ch);
     const held = d > 0.45 || S.idle > 0.5,
       wob = held ? 0 : hit * Math.sin(S.since / 9) * 1.2,
       tx = -2.4 * (1 + 0.42 * pull),
@@ -3781,15 +3878,15 @@
         gx + tx * ct - e * ty * st,
         gy + tx * st + e * ty * ct,
         gz + e * 0.9,
-        held ? hx : rest + wob,
-        held ? hy : gy,
-        held ? hz : gz,
+        held && ch < 0.1 ? hx : rest + (gx - 6.6) * ch + wob,
+        held && ch < 0.1 ? hy : gy,
+        held && ch < 0.1 ? hz : gz,
         0.2,
         0.9,
         0.85,
         0.7,
       );
-    if (d > 0.2) {
+    if (d > 0.2 && ch < 0.1) {
       const free = !held;
       solid(
         P.arrow,
@@ -3853,7 +3950,8 @@
       solid(m.gun, -1.3 * k);
       // Crew: the loader brings a ball to the breech, rams it home, then lights the fuse and braces for the shot.
       const d = S.draw,
-        brace = Math.max(ss(0.86, 0.97, d) * (1 - S.idle), Math.exp(-S.since / 190)),
+        ch = S.cheer,
+        brace = Math.max(ss(0.86, 0.97, d) * (1 - S.idle) * (1 - ch), Math.exp(-S.since / 190), S.duck),
         carry = ss(0.16, 0.34, d) * (1 - ss(0.5, 0.56, d)),
         light = ss(0.62, 0.78, d) * (1 - S.idle);
       for (let i = 0; i < m.crew; i++) {
@@ -3864,14 +3962,20 @@
           face = m.tubes.length ? 0 : -e * 1.1,
           bend = carry * 0.12 + 0.1 * Math.sin(S.time * 1.4 + i) * S.idle;
         stand(0, y0, 0, S.yaw);
-        base.multiply(X.m2.makeTranslation(x, deck, z));
-        X.m2.makeRotationY(-0 + (e > 0 ? 0.9 : -0.9) + face * 0);
+        base.multiply(X.m2.makeTranslation(x, deck + jump(i * 1.2), z));
+        const to = e > 0 ? 0.9 : -0.9;
+        X.m2.makeRotationY(to - toUs(S.yaw - to));
         base.multiply(X.m2);
-        X.m2.makeScale(0.8, 0.8 * (1 - 0.13 * brace), 0.8);
+        X.m2.makeScale(0.8, 0.8 * (1 - 0.13 * brace - 0.2 * S.duck), 0.8);
         base.multiply(X.m2);
         crew(i ? P.gunner2 : P.gunner, 0, 0, 0, 0, -bend);
         const sl = i ? [0.5, 0.05, 0.05] : [0.04, 0.09, 0.26];
-        if (brace > 0.25) {
+        if (ch > 0.1) {
+          const u = 6 + 11.4 * ch,
+            w = Math.sin(S.time * 11 + i * 2) * 1.2 * ch;
+          arm(0.4, 10, -2.6, 1.2 + w, u, -4.6, -1.2, sl);
+          arm(0.4, 10, 2.6, 1.2 - w, u, 4.6, 1.2, sl);
+        } else if (brace > 0.25) {
           arm(0.4, 10, -2.6, 1.4, 13.4, -3, -1.4, sl);
           arm(0.4, 10, 2.6, 1.4, 13.4, 3, 1.4, sl);
         } // hands over the ears
@@ -4378,6 +4482,19 @@
     base.copy(foot);
     if (f.solid) put(f.solid, 0, 0, 0, 0, 0, 1, go, S.off ? -S.off : el === 'fire' ? 0.4 : S.flash * 0.6, 0);
     if (f.ice) put(f.ice, 0, 0, 0, 0, 0, 1, 1 + 0.4 * S.flash, 0, go);
+    if (f.crest && go > 0.15) {
+      X.keep2.copy(foot); // it grows out of the tower's top
+      const s = backOut(clamp01((go - 0.15) / 0.85));
+      if (s !== 1) {
+        X.m2.makeScale(s, s, s);
+        X.m2.setPosition(0, m.h * (1 - s), 0);
+        foot.multiply(X.m2);
+      }
+      base.copy(foot);
+      CREST.pose[f.crest.special](f.crest, f.crest.size);
+      foot.copy(X.keep2);
+      base.copy(foot);
+    }
     if (go < 1) return;
     if (el === 'frost')
       for (let i = 0; i < 4; i++) {
@@ -4440,10 +4557,13 @@
     grow: 1,
     off: 0,
     shots: 0,
+    count: 0,
     heat: 0.5,
+    cheer: 0,
+    duck: 0,
   };
   const S = { ...IDLE };
-  MORE = W.moreTowers({
+  const KIT = {
     W,
     M,
     P,
@@ -4488,7 +4608,9 @@
     get MATS() {
       return MATS;
     },
-  });
+  };
+  MORE = W.moreTowers(KIT);
+  const CREST = W.fusedTowers({ ...KIT, briar: MORE.briar, taper: MORE.taper });
   Object.assign(MODEL, MORE.make);
   function pose(m) {
     if (MORE.pose[m.type] && MORE.pose[m.type](m)) return;
@@ -4603,44 +4725,22 @@
       }
     if (n > 2) put(P.band, 0, 0.2, 0, 0, 0, 24, 1, heat, 0, 14);
   }
-  // Buying a mastery: a column of light, two rings that run out over the ground, gold rain.
-  function grand(m, u) {
-    const c = C[m.type] || C.cannon,
-      v = 1 - u,
-      up = easeOut(clamp01(u * 3));
+  // Buying a last upgrade. The old tower flies apart (until DROP), the new one falls from the sky in one piece and lands after
+  // W.feel.CROWNED seconds; then a gold star jumps out of its top, turns twice and is gone. All in CROWN seconds.
+  const DROP = 0.3,
+    CROWN = 1.45,
+    FALL = 120;
+  function crown(m, u) {
+    const y = m.h + (m.top || 14),
+      up = easeOut(clamp01(u * 2.2)),
+      s = backOut(clamp01(u * 4)) * (1 - ss(0.8, 1, u));
     base.copy(foot);
-    for (const [r, k] of [
-      [17, 0.5],
-      [8, 0.9],
-    ])
-      put(
-        P.shaft,
-        0,
-        0,
-        0,
-        0,
-        0,
-        r * (0.5 + 0.5 * up),
-        (0.5 * c.r + 0.5) * k * v,
-        (0.5 * c.g + 0.32) * k * v,
-        (0.5 * c.b + 0.1) * k * v,
-        170 * up,
-      );
+    if (s > 0.01) put(P.star, 0, y + 2 + 15 * up, 0, Math.PI / 4 + (1 - easeOut(u)) * 11, 0, 9.5 * s, 1, 0.25, 0);
     for (let i = 0; i < 2; i++) {
-      const q = clamp01(u * 1.7 - i * 0.25),
-        r = 14 + 46 * easeOut(q),
-        f = 1.5 * (1 - q) * (q > 0 ? 1 : 0);
-      if (f > 0.01) put(P.halfring, 0, 2.5, 0, 0, 0, r, f, f * 0.66, f * 0.24);
+      const q = clamp01(u * 1.7 - i * 0.2),
+        f = q > 0 ? 1.3 * (1 - q) : 0;
+      if (f > 0.01) put(P.halfring, 0, 2.5, 0, 0, 0, 16 + 40 * easeOut(q), f, f * 0.66, f * 0.24);
     }
-    for (let i = 0; i < 44; i++) {
-      const a = i * 2.4,
-        q = clamp01(u * 1.25 - W.hash2(i, 1) * 0.2),
-        r = 6 + 26 * q * (0.4 + 0.6 * W.hash2(i, 3)),
-        y = m.h * 0.9 + 60 * q * (0.5 + W.hash2(i, 5)) - 110 * q * q;
-      if (q > 0 && q < 1 && y > 0)
-        spark(Math.cos(a + q) * r, y, Math.sin(a + q) * r, 1.5 * (1 - q) + 0.2, 2.2, 1.4, 0.4, q * 12 + i);
-    }
-    halo(0, m.h, 0, 70, C.cannon, 0.5 * v * v);
   }
 
   W.register('towers', {
@@ -4662,6 +4762,7 @@
         b: new T.Vector3(),
         y: new T.Vector3(0, 1, 0),
         keep: new T.Matrix4(),
+        keep2: new T.Matrix4(),
       };
       const lin = (h) => new T.Color(h),
         arr = (h) => lin(h).toArray();
@@ -4713,6 +4814,7 @@
       local.uLeafA.value.fromArray(LEAF[W.turn.from] || LEAF[2]);
       local.uLeafB.value.fromArray(LEAF[W.turn.to] || LEAF[2]);
       if (towerLook === '3d') for (const t of game.towers) this.tower(t, game, time, dt, gdt);
+      if (towerLook === '3d' && game === W.game && W.feel) for (const q of W.feel.leaps) this.leap(q);
       if (game === W.game) {
         this.game = game;
         this.last = game.gameTime;
@@ -4728,23 +4830,62 @@
       }
       this.warm(game);
     },
-    // Builds the models the player may buy next ahead of time, one now and then, so an upgrade never hitches.
+    // Builds the models the player may buy next ahead of time, a little with every picture, so an upgrade never hitches.
     warm(game) {
-      if (game !== W.game || (this.tick = (this.tick || 0) + 1) % 20) return;
+      if (game !== W.game || W.again) return;
+      this.tick = (this.tick || 0) + 1;
+      if (W.making) return; // a foe is being built just now
+      if (ahead) {
+        const end = performance.now() + 1.2;
+        W.making = true; // packing waits for the next picture
+        try {
+          do if (ahead.work.next().done) ahead = null;
+          while (ahead && performance.now() < end);
+        } catch (e) {
+          const { plan } = ahead;
+          ahead = null;
+          if (plan[2]) fused.set(fuseKey(plan[0], plan[2]), { solid: null, ice: null, at: [], seen: clock });
+          else safeModel(...plan);
+        }
+        return;
+      }
       if (this.tick % 60 === 0) sweep(game);
-      for (const t of game.towers)
-        for (const id of availableNodes(t)) {
-          const n = t.nodes.concat([id]);
-          if (!cache.has(keyOf(t.key, n))) {
-            safeModel(t.key, n);
-            return;
+      if (this.tick % 10 === 0) this.next(game);
+    },
+    // What to build next: first for the tower whose panel is open, then for the others.
+    next(game) {
+      const want = (key, nodes) => {
+        const k = keyOf(key, nodes);
+        if (cache.has(k)) return false;
+        const type = typeOf(key);
+        ahead = {
+          key: k,
+          plan: [key, nodes],
+          work: modelWork(
+            k,
+            type,
+            NODES.filter((id) => nodes.includes(id)),
+          ),
+        };
+        return true;
+      };
+      const a = game.selTower;
+      if (a && game.towers.includes(a)) {
+        for (const id of availableNodes(a)) if (want(a.key, a.nodes.concat([id]))) return;
+        const m = cache.get(keyOf(a.key, a.nodes));
+        if (m && m.has('R') && game.canMerge)
+          for (const b of game.towers) {
+            if (!game.canMerge(a, b)) continue;
+            const k = fuseKey(m, b.key);
+            if (fused.has(k)) fused.get(k).seen = clock;
+            else {
+              ahead = { key: k, plan: [m, null, b.key], work: fusionWork(k, m, b.key) };
+              return;
+            }
           }
-        }
-      for (const k of TOWER_ORDER)
-        if (!cache.has(keyOf(k, NONE))) {
-          safeModel(k, NONE);
-          return;
-        }
+      }
+      for (const t of game.towers) for (const id of availableNodes(t)) if (want(t.key, t.nodes.concat([id]))) return;
+      for (const k of TOWER_ORDER) if (want(k, NONE)) return;
     },
     // Everything of one model except its body; rise grows it out of the tower's top.
     top(m, rise) {
@@ -4777,6 +4918,7 @@
             up: 9,
             age: game.gameTime - (t.born || 0) > 1500 ? 9 : 0,
             fz: t.merge ? 1 : 0,
+            met: 0,
             since: 1e6,
             last: 0,
             seed: W.hash2(t.x * 7.1, t.y * 3.7) * TAU,
@@ -4795,10 +4937,6 @@
           st.up = 0;
           if (t.nodes.length > st.n && String(t.nodes[t.nodes.length - 1])[1] === '4') {
             st.grand = 0;
-            if (game === W.game) {
-              W.flash(t.x * W.U, 60, t.y * W.U, TOWERS[t.key] ? TOWERS[t.key].color : 0xffd070, 0.9, 1100);
-              W.pulse(0.06);
-            }
           }
         }
         st.n = t.nodes.length;
@@ -4807,7 +4945,7 @@
       if (st.model.gone) st.model = safeModel(t.key, t.nodes);
       if (st.old && st.old.gone) st.old = null; // released while this tower was away
       const m = st.model,
-        mute = t.silencedUntil > game.gameTime ? 1 : 0;
+        mute = t.flooded || t.silencedUntil > game.gameTime ? 1 : 0;
       st.off += (mute - st.off) * (1 - Math.exp(-dt * (mute ? 6 : 4)));
       if (st.off < 0.01) st.off = 0;
       else if (st.off > 0.99) st.off = 1;
@@ -4824,11 +4962,15 @@
       st.last = t.recoil || 0;
       st.age += dt;
       st.up += dt;
-      if (t.merge) st.fz = Math.min(1, st.fz + dt / 0.8);
+      if (t.merge) {
+        st.met += dt; // the second tower has to arrive first (feel.leaps)
+        if (st.met > 0.5) st.fz = Math.min(1, st.fz + dt / 0.45);
+      }
       const load = t.cool > 0 && t.eff ? clamp01(1 - t.cool / t.eff.cooldown) : 1,
         stiff = st.since < 1200 ? kick(st.since) : 0;
       S.off = st.off;
       S.shots = st.shots - 1;
+      S.count = t.shotCount || 0;
       S.heat = clamp01((t.heat || 0) / ((t.eff && t.eff.stoke && t.eff.stoke.max) || 1));
       S.time = st.t + st.seed;
       S.seed = st.seed;
@@ -4841,12 +4983,22 @@
       S.yaw = st.yaw + Math.sin(st.t * 0.45 + st.seed) * 0.22 * st.idle;
       S.el = t.merge ? t.merge.key : null;
       S.fuse = t.merge && st.fz > 0.4 ? FUSE[t.merge.key] : 0;
-      const b = clamp01(st.age / BUILD),
-        u = clamp01(st.up / RAISE);
+      if (st.grand < 9) st.grand += dt;
+      const big = st.grand < CROWN,
+        land = W.feel ? W.feel.CROWNED : 0.7,
+        q0 = big ? clamp01((st.grand - DROP) / (land - DROP)) : 1,
+        lift = FALL * (1 - q0 * q0),
+        b = clamp01(st.age / BUILD),
+        u = big ? (st.grand < DROP ? 0 : 1) : clamp01(st.up / RAISE);
       S.grow = Math.min(b, u);
       W.pos(t.x, t.y, 0, X.p); // a heavy shot squeezes the tower a little
       const q = t.key === 'cannon' ? 0.022 : 0.008;
-      foot.compose(X.p, X.q.identity(), X.s.set(1 + q * stiff, 1 - q * 1.3 * stiff, 1 + q * stiff));
+      const F = game === W.game && W.feel ? W.feel.read(t) : CALM, // a landing, a neighbour's landing, a cheer (feel.js)
+        wide = 1 + q * stiff + 0.5 * F.sq;
+      S.cheer = F.cheer;
+      S.duck = F.duck;
+      X.p.y += F.up;
+      foot.compose(X.p, X.q.identity(), X.s.set(wide, 1 - q * 1.3 * stiff - F.sq, wide));
       base.copy(foot);
       // Ground first, then the body, which is assembled piece by piece when built or upgraded.
       const own = { frost: 1, fire: 2, lightning: 3, thorn: 6, beacon: 7 }[m.type],
@@ -4867,19 +5019,22 @@
         );
       if (t.merge && (FUSE[t.merge.key] < 4 || FUSE[t.merge.key] === 6))
         put(P.ground, 0, 1, 0, 0, 0, gr + 1, 0.95 * st.fz, FUSE[t.merge.key], st.seed / TAU);
-      if (Math.min(b, u) < 1) m.body.odd = true; // its pieces are still flying in
-      put(
-        m.body,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        Math.min(b, u),
-        S.off ? -S.off : S.flash * ({ fire: 0.6, lightning: 0.6, beacon: 0.4, thorn: 0.3 }[m.type] || 0),
-        S.fuse,
-      );
+      if (Math.min(b, u) < 1 || lift) m.body.odd = true; // its pieces are still flying in
+      foot.elements[13] += lift;
+      base.copy(foot);
+      if (u > 0 || !big)
+        put(
+          m.body,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          Math.min(b, u),
+          S.off ? -S.off : S.flash * ({ fire: 0.6, lightning: 0.6, beacon: 0.4, thorn: 0.3 }[m.type] || 0),
+          S.fuse,
+        );
       // Snow on the tops, leaves or flowers round the foot: both follow the front of a new season.
       const tn = W.turn,
         sv = tn.uni.uTurnSnow.value,
@@ -4887,6 +5042,8 @@
         both = moving && Math.min(sv.x, sv.y) < 0.05,
         snow = (both ? Math.max(sv.x, sv.y) : moving ? tn.snow(t.x, t.y) : sv.y) * on;
       if (snow > 0.05 && m.snow && u >= 1) put(m.snow, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0.25 + 0.75 * snow); // while it melts or settles, the shader sizes each lump
+      foot.elements[13] -= lift;
+      base.copy(foot);
       if (on > 0)
         for (let i = moving && tn.from !== tn.to ? 0 : 1; i < 2; i++) {
           const s = i ? tn.to : tn.from,
@@ -4895,22 +5052,27 @@
           if (k > 0.01) put(part, 0, -1.4 * (1 - Math.min(1, k)), 0, st.seed, 0, on, 1, 1, 1, on * k);
         }
       if (st.old) {
-        if (u < 0.6) ((st.old.body.odd = true), put(st.old.body, 0, 0, 0, 0, 0, 1, 1 + u / 0.6, 0, S.fuse));
-        if (u < 0.3) this.top(st.old, 1 - u / 0.3);
-        if (u >= 1) st.old = null;
+        const o = big ? st.grand / DROP : u / 0.6;
+        if (o < 1) ((st.old.body.odd = true), put(st.old.body, 0, 0, 0, 0, 0, 1, 1 + o, 0, S.fuse));
+        if (o < 0.5) this.top(st.old, 1 - o * 2);
+        if (o >= 1 && u >= 1) st.old = null;
       }
+      foot.elements[13] += lift;
       this.top(
         m,
         u < 1 ? (u < 0.45 ? 0 : backOut((u - 0.45) / 0.55)) : b < 1 ? (b < 0.5 ? 0 : backOut((b - 0.5) / 0.5)) : 1,
       );
-      if (t.merge && FUSE[t.merge.key]) fusionPose(m, t.merge.key, st.fz);
+      if (t.merge && FUSE[t.merge.key] && u > 0) fusionPose(m, t.merge.key, st.fz);
+      foot.elements[13] -= lift;
       base.copy(foot);
       if (b < 1) {
         const g = b < 0.62 ? Math.min(0.999, b * 2.6) : 1.0006 + (b - 0.62) / 0.38;
         put(P.scaffold, 0, 0, 0, 0, 0, 1, Math.min(2, g), 0, 0, m.h / 52);
       }
       if (st.age < 1.15) this.dust(st.age / 1.15, 21);
-      if (st.up < 1.1) {
+      if (big) {
+        if (st.grand > land) this.dust((st.grand - land) / 0.7, 26);
+      } else if (st.up < 1.1) {
         this.dust(st.up / 1.1, 19);
         this.rise(st.up / 0.95, m);
       }
@@ -4929,15 +5091,45 @@
         ranked(m, rank, st.rk < 0.5 ? backOut(st.rk / 0.5) : 1);
         if (st.rk < 1.2) this.rise(st.rk / 1.2, m);
       }
-      if (st.grand < 2.6) {
-        st.grand += dt;
+      if (big && st.grand > land) crown(m, clamp01((st.grand - land) / (CROWN - land)));
+      // The Champion wears a gold crown, except while the seal of a silenced tower hangs there.
+      if (game.champion === t && on > 0.9 && !(st.off > 0.1)) {
         base.copy(foot);
-        grand(m, clamp01(st.grand / 2.6));
+        put(
+          P.crown,
+          0,
+          crownY(m, t.merge && FUSE[t.merge.key] ? t.merge.key : '') + 5 + 1.5 * Math.sin(time * 2),
+          0,
+          time * 0.8,
+          0,
+          8,
+          1,
+          0.1,
+          0,
+        );
       }
       if (st.off > 0) hexed(m, st.off, time);
       if (m.lamp && game === W.game)
         W.light(t.x * W.U, m.h, t.y * W.U, m.lamp[0], m.lamp[1] * on * (1 - S.off) * (1 + 0.8 * S.flash), 150);
-      S.off = 0;
+      S.off = S.cheer = S.duck = 0;
+    },
+    // The second tower of a fusion jumps into the first: an arc, two turns, smaller and smaller.
+    leap({ a, b, u }) {
+      const st = state.get(b),
+        m = st && st.model,
+        to = state.get(a);
+      if (!m || m.gone || !to || !to.model) return;
+      Object.assign(S, IDLE);
+      S.grow = 1;
+      const k = u * u * (3 - 2 * u),
+        s = 1 - 0.8 * k * k;
+      W.pos(lerp(b.x, a.x, k), lerp(b.y, a.y, k), 0, X.p);
+      X.p.y += 62 * Math.sin(u * Math.PI) + to.model.h * 0.55 * k;
+      foot.compose(X.p, X.q.setFromEuler(X.e.set(0, k * TAU, 0)), X.s.set(s, s * (1 + 0.2 * Math.sin(u * Math.PI)), s));
+      base.copy(foot);
+      m.body.odd = true;
+      put(m.body, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+      this.top(m, 1);
     },
     dust(u, r) {
       for (let i = 0; i < 12; i++) {
@@ -4992,8 +5184,9 @@
     return { sx: p.sx, sy: p.sy - 0.866 * ((m ? m.h : 42) + W.heightAt(t.x, t.y)) };
   };
   // Height of the top of a tower's silhouette, for framing previews.
-  W.towerHeight = (type, nodes = []) => {
-    const m = safeModel(type, nodes);
+  W.crownHeight = (type, nodes = [], el = '') => crownY(safeModel(type, nodes), el);
+  W.towerHeight = (type, nodes = []) => headTop(safeModel(type, nodes));
+  function headTop(m) {
     return (
       m.h +
       (m.top !== undefined
@@ -5006,7 +5199,7 @@
             lightning: m.cloud ? 32 : m.hoop ? 18 : 8,
           }[m.type] || 14)
     );
-  };
+  }
   // A still model of a tower as its own group (previews). It shares geometry with the map.
   W.towerModel = (type, nodes = []) => {
     const m = safeModel(type, nodes),

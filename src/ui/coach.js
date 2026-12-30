@@ -1,6 +1,6 @@
-// Lumen's lessons: eight small tips on the first island, each taught by doing. A tip waits for its moment, points at the thing itself
+// Lumen's lessons: eight small tips on the first island and one on each later one, each taught by doing. A tip waits for its moment, points at the thing itself
 // and is over when the player has done it. Nothing pauses and nothing covers the map: only the bubble's two words take clicks.
-//   place, start, upgrade, repair, forecast, boon, merge, ability
+//   place, start, (ground), upgrade, repair, forecast, call, react, dare, merge, ability
 // What was learned is kept on this device ('td.coach.v1'). TDCoach.reset() starts again from the first. The setting 'coachTips'
 // switches all of it. Not in ?autoplay. Owner: shell.
 'use strict';
@@ -15,29 +15,69 @@ globalThis.TDCoach = (() => {
   const but = (g, b) =>
     b && b.w ? Shell.rect({ x: b.x, y: b.y === undefined ? 8 : b.y, w: b.w, h: b.h || 40 }) : null;
   const spot = (p, s) => (p ? { x: p.x - s / 2, y: p.y - s / 2, w: s, h: s, map: true } : null);
+  const dock = (g) => hud(g, 'dock', { x: 12, y: PANEL_Y, w: LW - 24, h: 60 });
+  const card = (g, type) => {
+    const D = g.dock,
+      i = D.types.indexOf(type);
+    return i < 0 ? dock(g) : Shell.rect({ x: D.x + 6 + i * (D.card + D.gap), y: D.cardY, w: D.card, h: D.cardH });
+  };
+  // The tile a tower in hand should go to: the one tapped already, or the best free one.
+  const tileSpot = (g) => {
+    const C = g.coach;
+    if (!g.placeAt && (!C.tile || !g.canPlace(C.tile.c, C.tile.r))) C.tile = g.coachTile();
+    const t = g.placeAt || C.tile;
+    return t ? spot(Shell.at(t.c + 0.5, t.r + 0.5), 52 * Shell.u) : null;
+  };
   const STEPS = [
     {
       id: 'place',
-      text: 'Pick a tower below, or press 1. Then click a lit tile beside the road. Bends are best, because foes walk past twice.',
+      text: 'Start with an Archer. Click its card, or press 1.',
+      touch: 'Start with an Archer. Tap its card.',
+      // One thing at a time: first the card, then the place.
+      say: (g) =>
+        !g.building
+          ? null
+          : g.placeAt
+            ? 'Tap it again to build.'
+            : handWords('Now click the yellow ring beside the road.'),
+      point: true,
       done: ['td:build'],
       when: (g) => g.wave <= 1 && !g.towers.length && g.gold >= 50,
-      at: (g) => {
-        const t = g.coach.tile;
-        return t ? spot(Shell.at(t.c + 0.5, t.r + 0.5), 52 * Shell.u) : null;
-      },
-      also: (g) => hud(g, 'dock', { x: 12, y: PANEL_Y, w: LW - 24, h: 60 }),
+      at: (g) => (g.building ? tileSpot(g) : card(g, 'archer')),
     },
     {
       id: 'start',
-      text: 'Good. When you are ready, start the wave, or press Space. Starting early pays extra gold.',
+      text: 'Good. When you are ready, start the wave, or press Space.',
+      touch: 'Good. When you are ready, start the wave.',
+      say: (g) =>
+        g.gold >= 50 || g.building
+          ? 'Good. You have gold for another tower. Bends are best, because foes walk past twice.'
+          : null,
+      point: true,
       done: ['td:waveStart'],
       when: (g) => !g.wave && g.towers.length > 0,
-      at: (g) => but(g, g.btnWave),
+      at: (g) => (g.building ? tileSpot(g) : g.gold >= 50 ? dock(g) : but(g, g.btnWave)),
     },
+    // Each island's special ground, the first time the player comes to that island.
+    ...Object.keys(GROUND_KINDS).map((kind) => ({
+      id: 'ground.' + kind,
+      text: `This island has ${GROUND_KINDS[kind].many.toLowerCase()} in three places. ${GROUND_KINDS[kind].text}`,
+      done: ['td:waveStart'],
+      own: true,
+      ack: true,
+      when: (g) => !g.waveActive && !!mark(g, kind),
+      at: (g) => {
+        const o = mark(g, kind);
+        return o && spot(Shell.at(o.x, o.y), 52 * Shell.u);
+      },
+    })),
     {
       id: 'upgrade',
       text: 'You have enough gold for an upgrade. Click a tower to see its upgrades.',
-      open: 'The wide upgrade comes first. After it, choose one of three paths and follow it to the end.',
+      say: (g) =>
+        g.selTower
+          ? 'The wide upgrade at the top comes first. After it, choose one of three paths. A tower can only take one.'
+          : null,
       done: ['td:upgrade'],
       when: (g) => g.wave >= 1 && !g.waveActive && g.towers.length > 0 && g.gold >= 30,
       at: (g) => {
@@ -68,16 +108,35 @@ globalThis.TDCoach = (() => {
       at: (g) => hud(g, 'forecast') || hud(g, 'wave') || but(g, g.btnWave),
     },
     {
-      id: 'boon',
-      text: 'You get a gift at the start of every season. Pick one. It lasts until the end of the run.',
-      done: ['td:boon'],
-      over: true,
-      when: (g) => !!g.boonOpen,
-      at: () => null,
+      id: 'call',
+      text: 'All foes of this wave are on the road, so you can call the next wave now. The sooner you call it, the more gold you get.',
+      done: ['td:waveStart', 'td:waveClear'],
+      own: true,
+      ack: true,
+      when: (g) => g.wave >= 4 && !!g.canCall?.() && g.lives >= 15,
+      at: (g) => but(g, g.btnWave),
+    },
+    {
+      id: 'react',
+      text: 'The coloured line shows two towers that react. When both hit the same foe, the effect named here happens.',
+      done: ['td:build'],
+      own: true,
+      ack: true,
+      when: (g) => g.building && !g.waveActive && !!(g.hover && g.tileNow && g.tileNow.mates && g.tileNow.mates.length),
+      at: (g) => (g.hover ? spot(Shell.at(g.hover.c + 0.5, g.hover.r + 0.5), 52 * Shell.u) : null),
+    },
+    {
+      id: 'dare',
+      text: 'Want more gold? Tick this, and a few extra foes with gold join the next wave. You get the gold when you kill them.',
+      done: ['td:dare', 'td:waveStart'],
+      own: true,
+      ack: true,
+      when: (g) => !g.waveActive && !!g.dareFor?.(g.wave + 1),
+      at: (g) => hud(g, 'dare'),
     },
     {
       id: 'merge',
-      text: 'Two different towers side by side can be fused once both have their first upgrade. Click one, then the violet tag above it.',
+      text: 'Two different towers side by side can be fused once both have their first upgrade. Click one, then the violet tag of the other.',
       done: ['td:merge'],
       ack: true,
       when: (g) => g.wave >= 4 && !g.waveActive && !!pair(g),
@@ -89,6 +148,7 @@ globalThis.TDCoach = (() => {
     {
       id: 'ability',
       text: "That's a big crowd. Press Q and click the road in front of them.",
+      touch: "That's a big crowd. Tap the meteor below, then the road in front of them.",
       done: ['td:ability'],
       ack: true,
       when: (g) => g.wave >= 2 && g.waveActive && g.enemies.length >= 4 && !(g.meteorCd > 0),
@@ -97,6 +157,8 @@ globalThis.TDCoach = (() => {
   ];
   // A ruin the player can pay for, while none is repaired yet.
   const ruin = (g) => (g.ruins || []).every((o) => !o.level) && (g.ruins || []).find((o) => g.gold >= g.ruinCost(o));
+  // Special ground nobody has built on.
+  const mark = (g, kind) => (g.grounds || []).find((o) => o.kind === kind && !g.towerAt(o.c, o.r));
   const pair = (g) =>
     g.towers.find(
       (a) =>
@@ -167,6 +229,11 @@ Object.assign(IsoGame.prototype, {
     this.events.once('shutdown', () => this.coachHide());
     this.listen('postupdate', (t, dt) => this.stepCoach(dt || 16));
   },
+  // Before the very first wave of all: only what is needed to build a tower and start is on the screen.
+  newcomer() {
+    const C = this.coach;
+    return !!C && this.wave === 0 && !C.done.start && TDSettings.get('coachTips') !== false;
+  },
   coachDone(s) {
     const C = this.coach;
     if (!C || C.done[s.id]) return;
@@ -177,15 +244,27 @@ Object.assign(IsoGame.prototype, {
       C.look = 1100;
     }
   },
+  coachText(s) {
+    return (s.say && s.say(this)) || (byFinger() && s.touch) || handWords(s.text);
+  },
+  // A press on open ground before the first tower: the ring hops, to say where to press instead.
+  coachNudge() {
+    const C = this.coach;
+    if (!C || !C.el || C.cur.id !== 'place') return;
+    for (const e of [C.ring, C.el]) {
+      e.classList.remove('bump');
+      void e.offsetWidth;
+      e.classList.add('bump');
+    }
+  },
   coachHide() {
     const C = this.coach;
     if (!C || !C.el) return;
-    for (const e of [C.el, C.ring, C.ring2])
-      if (e) {
-        e.classList.add('out');
-        setTimeout(() => e.remove(), 260);
-      }
-    C.el = C.ring = C.ring2 = null;
+    for (const e of [C.el, C.ring]) {
+      e.classList.add('out');
+      setTimeout(() => e.remove(), 260);
+    }
+    C.el = C.ring = null;
     C.cur = null;
     C.tile = null;
     C.spotKey = '';
@@ -198,19 +277,15 @@ Object.assign(IsoGame.prototype, {
       gates = (this.path.lanes || [this.path]).map((l) => (l.points || [])[0]),
       keep = pts[pts.length - 1],
       far = (p, c, r) => !p || Math.hypot(p.x - c - 0.5, p.y - r - 0.5) > 3.2,
-      ok = this.canPlace ? (c, r) => this.canPlace(c, r) : () => false;
+      ok = this.canPlace ? (c, r) => this.canPlace(c, r) : () => false,
+      lanes = this.path.lanes || [this.path],
+      reach = 3.2; // an Archer's
     for (const k of this.owned || []) {
       const [c, r] = k.split(',').map(Number);
       if (!ok(c, r)) continue;
-      let n = 0,
-        near = 9;
-      for (const p of pts) {
-        const d = Math.hypot(p.x - c - 0.5, p.y - r - 0.5);
-        near = Math.min(near, d);
-        if (d < 2.6) n++;
-      }
-      if (near > 1.3) n -= 5;
-      if (gates.some((q) => !far(q, c, r)) || !far(keep, c, r)) n -= 7;
+      let n = UIK.roadCover(lanes, c + 0.5, r + 0.5, reach); // as the label under a tower in hand counts it
+      if (!UIK.roadCover(lanes, c + 0.5, r + 0.5, 1.3)) n -= 5;
+      if (gates.some((q) => !far(q, c, r)) || !far(keep, c, r)) n -= 2.5;
       const s = Shell.at(c + 0.5, r + 0.5);
       if (
         !s ||
@@ -232,11 +307,18 @@ Object.assign(IsoGame.prototype, {
     if (!C) return;
     const off = TDSettings.get('coachTips') === false,
       busy =
-        off || this.over || this.scenes > 0 || !!Shell.top() || document.documentElement.classList.contains('misty');
+        off ||
+        this.over ||
+        !!this.boonOpen ||
+        this.time.now < this.giftFlies ||
+        this.scenes > 0 ||
+        !!Shell.top() ||
+        document.documentElement.classList.contains('misty');
     if (C.el) {
-      C.el.classList.toggle('hush', busy);
-      C.ring.classList.toggle('hush', busy);
-      if (C.ring2) C.ring2.classList.toggle('hush', busy);
+      // With a tower in hand only the lessons about building talk.
+      const hush = busy || (this.building && !/^(place|start|react)$/.test(C.cur.id));
+      C.el.classList.toggle('hush', hush);
+      C.ring.classList.toggle('hush', hush);
       if (!busy) this.coachPlace();
     }
     C.look -= dt;
@@ -244,14 +326,14 @@ Object.assign(IsoGame.prototype, {
     C.look = 250;
     const want = TDCoach.next(this, C.done);
     if (want === C.cur) return;
-    if (want && !C.cur && this.banner) return;
-    /* the big letters first */ this.coachHide();
+    if (want && !C.cur && (this.banner || this.foeCard)) return; // the big letters first, and the card of a new foe
+    this.coachHide();
     if (!want) {
       C.held = 0;
       return;
     }
     // A lesson lets a line in the corner finish, but not a whole queue of them.
-    if (StoryUI.busy() && !want.over && (C.held = (C.held || 0) + 250) < 3500) return;
+    if (StoryUI.busy() && (C.held = (C.held || 0) + 250) < 3500) return;
     C.held = 0;
     StoryUI.clear();
     this.coachShow(want);
@@ -261,12 +343,11 @@ Object.assign(IsoGame.prototype, {
       { h, btn } = Shell,
       cv = h('canvas');
     C.cur = s;
-    if (s.id === 'place') C.tile = this.coachTile();
     C.el = h(
       'div.coach.paper',
-      { role: 'status', cls: s.over ? 'over' : '' },
+      { role: 'status' },
       h('span.pic', null, cv),
-      h('span.tx', null, h('b', null, 'Lumen'), (C.words = document.createTextNode(s.text))),
+      h('span.tx', null, h('b', null, 'Lumen'), (C.words = document.createTextNode(this.coachText(s)))),
       h(
         'span.acts',
         null,
@@ -277,16 +358,15 @@ Object.assign(IsoGame.prototype, {
             type: 'button',
             onclick: () => {
               TDSettings.set('coachTips', false);
-              this.showMsg?.('No more tips. Settings, Game brings them back', 2400);
+              this.showMsg?.('No more tips. You can turn them on again in Settings', 2400);
             },
           },
           'No more tips',
         ),
       ),
     );
-    C.ring = h('div.ring', { cls: s.at(this)?.map ? 'map' : '' });
-    C.ring2 = s.also ? h('div.ring') : null;
-    Shell.root.append(C.ring, C.ring2 || '', C.el);
+    C.ring = h('div.ring', { cls: s.point ? 'point' : '' }, s.point && h('i', null, h('b')));
+    Shell.root.append(C.ring, C.el);
     if (W3.on && UI3.page && UI3.cells.bustS && !UI3.dead) {
       Object.assign(UI3.cells.bustS, { who: 'lumen', mood: 'glad', is: null, look: 0.2, talk: 0 });
       UI3.page('bustS', cv);
@@ -305,6 +385,8 @@ Object.assign(IsoGame.prototype, {
         if (s) add({ x: s.x - (w * u) / 2, y: s.y - up * u, w: w * u, h: (up + 14) * u }, cost);
       };
     if (r) add({ x: r.x - 6 * u, y: r.y - 6 * u, w: r.w + 12 * u, h: r.h + 12 * u }, 60);
+    if (r && this.coach.cur.point && (r.map || !UPRIGHT))
+      add({ x: r.x + r.w / 2 - 24 * u, y: r.y - 58 * u, w: 48 * u, h: 58 * u }, 60); // its arrow
     if (r && this.coach.cur.id === 'merge' && this.selTower)
       add({ x: r.x + r.w / 2 - 90 * u, y: r.y - 50 * u, w: 180 * u, h: 60 * u }, 60); // the violet tag it speaks of
     if (this.coach.cur.id === 'ability')
@@ -345,8 +427,8 @@ Object.assign(IsoGame.prototype, {
       s = C.cur,
       el = C.el;
     if (!s || !el) return;
-    if (s.open) {
-      const t = this.selTower ? s.open : s.text;
+    if (s.say) {
+      const t = this.coachText(s);
       if (C.words.data !== t) C.words.data = t;
     }
     const r = s.at(this),
@@ -370,15 +452,10 @@ Object.assign(IsoGame.prototype, {
       }
     };
     ring(C.ring, r);
-    if (C.ring2) ring(C.ring2, s.also(this));
+    C.ring.classList.toggle('point', !!s.point && !!r && (!!r.map || !UPRIGHT)); // upright the wave button is over the dock
     let x = innerWidth / 2 - w / 2,
       y = top + m;
-    if (s.over) {
-      // under the gift cards, or in the corner over the darkened bar when there is no room
-      const low = Shell.rect({ x: 0, y: LH / 2 + 186, w: 1, h: 1 }).y;
-      if (!(this.boonRerolls > 0) && innerHeight - low >= hh + m) y = (low + innerHeight - hh) / 2;
-      else x = y = m;
-    } else if (r) {
+    if (r) {
       const g = m * 1.4,
         key = [
           s.id,

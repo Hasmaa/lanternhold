@@ -13,6 +13,7 @@
     NY = Math.round((Y1 - Y0) * D) + 1,
     N = NX * NY;
   const WATER_Y = -3.5;
+  const MIRROR_PAD = 40; // world units the mirror image reaches past the screen on each side
   const SOFT = 5; // blur radius of the owned-land edge (two passes, vertices)
   const ROAD = { x: -1, y: -1, w: 24, h: 18, px: 64 }; // road wear texture: tile bounds, texels per tile
   const SH = { x: -5, y: -5, w: 32, h: 26, px: 14 }; // shore texture: distance to boulders and the coast, falls
@@ -41,7 +42,7 @@
     uLeafB: [0x000000, 0xfff0f4, 0x000000, 0xf2b63c],
   };
   // Autumn grass leans olive here, or the amber sun turns the whole lawn mustard.
-  const AUTUMN = { uGrassA: 0x9aa456, uGrassB: 0x87964a, uGrassL: 0xccb458, uGrassD: 0x66743a };
+  const AUTUMN = { uGrassA: 0x94ae5c, uGrassB: 0x7e9c50, uGrassL: 0xd8c868, uGrassD: 0x587a40 };
   // The rest comes from W.pal.
   const PAL = {
     uGrassA: 'grassA',
@@ -77,6 +78,7 @@
     to: 0,
     next: null,
     hold: false,
+    unseen: false, // the screen is closed by mist: the change needs no front (Shell.arrive)
     t: 0,
     was: 9,
     uni: null,
@@ -90,9 +92,18 @@
         game.path.points.map((p) => [p.x, p.y]),
         Object.entries(BLOCKS),
         [...RUINS],
+        [...GROUNDS],
       ]),
     // Part of W.GLSL, so every shader has it. w: world x, z.
-    glsl: `uniform float uTurn; uniform vec2 uTurnSnow;
+    glsl: `uniform float uTurn; uniform vec2 uTurnSnow; uniform vec4 uHearth, uEvent, uShade; uniform vec3 uSpots[3];
+    // The keep's lantern holds winter off: 1 beside it, 0 where snow may lie. w: world x, z.
+    float w3thaw(vec2 w) { if (uHearth.z < .01) return 0.; vec2 t = w / ${W3.U.toFixed(4)}; float d = distance(t, uHearth.xy); return d > 5. ? 0. : uHearth.z * smoothstep(3.7, 1.9, d + (w3noise(t * 1.3) - .5) * 1.7 + (w3noise(t * 4.1) - .5) * .7); }
+    // The old wood is one plant: now and then light runs through its roots towards the keep. 0 to 1.
+    float w3root(vec2 w) { if (uHearth.w < .01) return 0.; vec2 t = w / ${W3.U.toFixed(4)}; float d = distance(t, uHearth.xy), run = sin(d * .85 + uTime * .8 + w3noise(t * .3) * 3.), big = 0.;
+      // After a wave it runs to the deep soil instead, and brighter (island_events.js).
+      if (uEvent.w > .01) { for (int i = 0; i < 3; i++) { float q = distance(w, uSpots[i].xy) / ${W3.U.toFixed(4)} - uEvent.z; big = max(big, smoothstep(-.5, .5, q) * smoothstep(6., 1., q) * max(uSpots[i].z, step(.9, uEvent.w))); } big *= uEvent.w; run = max(run, big); }
+      if (run < .3) return 0.;
+      float n = w3noise(t * .62 + 3.) + (w3noise(t * 1.9) - .5) * .22, net = 1. - abs(n - .5) * 9.5; return net <= 0. ? 0. : net * uHearth.w * (1. + 2.2 * big) * smoothstep(.3, 1., run) * smoothstep(1.5, 4., d); }
     // When the front reaches a place: 0 to 1 on the island. Islets lie further out: squeezed in before 0 and after 1, they
     // still change in order, just before the first shore and just after the last.
     float w3turnAt(vec2 w) { vec2 t = w / ${W3.U.toFixed(4)}; float f = (1.3 * t.x - .7 * t.y + 13.2) / 43.8 + (w3noise(t * .45) - .5) * .10; return f < 0. ? -.13 * (1. - exp(f / .13)) : f > 1. ? 1. + .13 * (1. - exp((1. - f) / .13)) : f; }
@@ -154,8 +165,8 @@
       if (turn.stage === 'wait') {
         turn.t += dt;
         if (!turn.hold || turn.t > 2) {
-          turn.stage = 'run';
-          f.value = FIRST;
+          turn.stage = turn.unseen ? 'still' : 'run';
+          f.value = turn.unseen ? 9 : FIRST;
         }
       } else if (turn.stage === 'run') {
         f.value += (dt * (LAST - FIRST)) / (turn.from === turn.to ? SECONDS * 0.6 : SECONDS);
@@ -242,19 +253,24 @@
     // The view squeezes level ground 2:1 along the texture's diagonal, which would need two or more samples a read. So the
     // ground and the sea read copies that are turned by 45 degrees and squeezed the same way: one read is as sharp.
     const turned = new T.ShaderMaterial({
-      uniforms: { tS: { value: null } },
+      uniforms: { tS: { value: null }, uHalf: { value: 1 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-      fragmentShader:
-        'varying vec2 vUv; uniform sampler2D tS; void main(){ vec2 u = vec2(vUv.x + vUv.y, vUv.y - vUv.x), o = vec2(.25 / 1536.); gl_FragColor = (textureLod(tS, u - o, 0.) + textureLod(tS, u + o, 0.)) * .5; }',
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tS; uniform float uHalf;
+        vec4 at(vec2 p){ vec2 u = vec2(p.x + p.y, p.y - p.x), o = vec2(.25 / 1536.); return (textureLod(tS, u - o, 0.) + textureLod(tS, u + o, 0.)) * .5; }
+        void main(){ vec2 a = vec2(.5 / 3072., .5 / 1536.), b = vec2(a.x, -a.y); // half: what the next smaller level would hold
+          gl_FragColor = uHalf < 1.5 ? at(vUv) : (at(vUv - a) + at(vUv + a) + at(vUv - b) + at(vUv + b)) * .25; }`,
       depthTest: false,
       depthWrite: false,
     });
     quad.material = turned;
     for (const k in BAKES) {
-      const name = k.replace('uTex', 'uIso'),
+      // Grass and water repeat so often that even at the closest zoom a tablet reads them at half size: the largest level
+      // was 36 MB that never showed.
+      const half = W.handheld && (k === 'uTexGrass' || k === 'uTexWater') ? 2 : 1,
+        name = k.replace('uTex', 'uIso'),
         rt =
           RTS[name] ||
-          (RTS[name] = new T.WebGLRenderTarget(3072, 1536, {
+          (RTS[name] = new T.WebGLRenderTarget(3072 / half, 1536 / half, {
             depthBuffer: false,
             generateMipmaps: true,
             minFilter: T.LinearMipmapLinearFilter,
@@ -263,11 +279,12 @@
             wrapT: T.RepeatWrapping,
           }));
       turned.uniforms.tS.value = RTS[k].texture;
+      turned.uniforms.uHalf.value = half;
       W.renderer.setRenderTarget(rt);
       W.renderer.render(quad, cam);
       uniforms[name] = { value: rt.texture };
     }
-    for (const k of ['uTexGrass', 'uTexWater']) {
+    for (const k of ['uTexGrass', 'uTexWater', 'uTexStone']) {
       RTS[k].dispose();
       delete RTS[k];
       delete uniforms[k];
@@ -279,7 +296,7 @@
   // ---------- shaders ----------
   const S2 = (24 * Math.SQRT2).toFixed(5);
   const PARS = (W) => `
-    uniform sampler2D uBasin, uMask, uTexStone, uTexNoise, uIsoGrass, uIsoStone, uIsoNoise, uIsoWater, uRoad, uShore, uRefl;
+    uniform sampler2D uBasin, uMask, uTexNoise, uIsoGrass, uIsoStone, uIsoNoise, uIsoWater, uRoad, uShore, uRefl;
     // The uIso textures for level ground: read them only like this. See bake().
     vec2 sq2(vec2 u) { return vec2(u.x - u.y, u.x + u.y) * .5; }
     vec4 iso(sampler2D s, vec2 u) { return texture2D(s, sq2(u)); }
@@ -322,14 +339,18 @@
     // Fire under a crust. q: tiles, already moving. x how hot (0 crust .. 1 white), y the crust's own relief.
     vec2 lava(vec2 q, float speed) { vec4 a = iso(uIsoStone, q * .085 + vec2(uTime * .0016, uTime * .0011) * speed), n = iso(uIsoNoise, q * .11 - uTime * .0022 * speed), f = iso(uIsoNoise, q * .47 + uTime * .003 * speed), b = iso(uIsoStone, q * .21 + (n.rg - .5) * .05 + vec2(uTime * .0023, uTime * .0019) * speed);
       float seam = 1. - smoothstep(.02, .34, a.a + (f.g - .5) * .16), fine = 1. - smoothstep(.0, .20, b.a), open = smoothstep(.50, .66, n.r * .75 + n.g * .3);
-      return vec2(clamp(max(seam, .75 * fine * (.35 + .65 * open)) + open * .55 * (.6 + .8 * f.r) + .10 * sin(uTime * .7 + n.g * 20.) * seam, 0., 1.), a.a * .6 + b.a * .4 + f.a * .15); }
-    vec3 fire(float h) { return mix(mix(vec3(.10, .006, .0), vec3(1.55, .20, .015), smoothstep(.05, .5, h)), vec3(3.3, 1.55, .30), smoothstep(.5, 1., h)) * smoothstep(.03, .3, h); }
+      return vec2(clamp(max(seam, .75 * fine * (.35 + .65 * open)) + open * .34 * (.5 + .8 * f.r) + .10 * sin(uTime * .7 + n.g * 20.) * seam, 0., 1.), a.a * .6 + b.a * .4 + f.a * .15); }
+    vec3 fire(float h) { return mix(mix(vec3(.10, .006, .0), vec3(1.55, .20, .015), smoothstep(.05, .5, h)), vec3(2.9, 1.15, .18), smoothstep(.58, 1.08, h)) * smoothstep(.03, .3, h); }
+    // The gleam that runs out from the old hall along the gold in the joints.
+    float goldAt(vec2 t, float n) { return pow(max(sin(distance(t, uHearth.xy) * .55 - uTime * .5 + n * 1.5), 0.), 6.); }
     // Laid marble in the frame of the tiles: x joint, y a number of the slab, z veins.
     vec3 slabs(vec2 q) { float row = floor(q.y); q.x += .5 * mod(row, 2.); vec2 i = vec2(floor(q.x), row), f = fract(q), e = min(f, 1. - f); vec4 n = iso(uIsoNoise, q * .17 + w3hash(i) * 3.), m = iso(uIsoNoise, q * .45 + w3hash(i + 3.));
       return vec3(1. - smoothstep(.015, .055, min(e.x, e.y) + (m.a - .5) * .03), w3hash(i + 7.7), pow(1. - abs(n.g - m.r * .4 - .3) * 2., 14.) + .5 * pow(1. - abs(n.r + m.g * .3 - .65) * 2., 22.)); }`;
   // First lines of every surface. uSnow here is this module's own, it follows the front (the core's fades everywhere at once).
-  const HERE = 'float sk = w3turnG(vW3P.xz), uSnow = mix(uTurnSnow.x, uTurnSnow.y, sk); season(sk);',
-    FAR = 'float sk = uTurnSea, uSnow = mix(uTurnSnow.x, uTurnSnow.y, sk); season(sk);';
+  const HERE =
+      'float sk = w3turnG(vW3P.xz), thaw = w3thaw(vW3P.xz), cold = mix(uTurnSnow.x, uTurnSnow.y, sk), uSnow = cold * (1. - thaw); season(sk); vec3 vein = vec3(0.); float ebb = .5 + .5 * sin(uTime * .1);',
+    FAR =
+      'float sk = uTurnSea, ebb = .5 + .5 * sin(uTime * .1), uSnow = mix(uTurnSnow.x, uTurnSnow.y, sk); season(sk);';
   const NORMAL = 'normal = w3viewN(bumpN); roughnessFactor = rough1;';
 
   const GROUND = `
@@ -360,6 +381,9 @@
     snow *= 1. + clamp(dot(roll, vec2(-.73, .68)) * 2.4, -.16, .16);
     snow += vec3(.5, .45, .4) * step(.985, w3hash(floor(t * 60.))) * step(.6, n3.a) * uSunK;   // crystals
     float sn = uSnow * (1. - .7 * thin);
+    // Round the lantern the grass of spring is already there, with the first crocuses.
+    if (thaw * cold > .01) { g = mix(g, mix(vec3(.11, .26, .05), vec3(.36, .56, .12), gb.b * .7 + n3.r * .4) * (.75 + .5 * n2.g), thaw * cold);
+      vec2 q = t * 7.; vec2 i = floor(q); float h = w3hash(i + 2.3); vec2 f = fract(q) - .5 - (vec2(w3hash(i + 5.), w3hash(i + 9.)) - .5) * .6; g = mix(g, h > .5 ? vec3(.46, .22, .80) : vec3(.95, .72, .16), smoothstep(.17, .10, length(f)) * step(.80, w3hash(i + 13.)) * smoothstep(.4, .8, thaw) * cold); }
 
     // Worn grass and dust beside the road.
     float wear = smoothstep(.06, .5, vG.w + (n3.g - .5) * .35), bald = smoothstep(.50, .64, n2.g * .55 + n3.r * .45) * smoothstep(.02, .22, vG.w);
@@ -371,24 +395,28 @@
     // Volcanic ground: ash and clinker between thin grass, cracked where it cooled.
     if (uKind.y > .01) { vec4 ck = iso(uIsoStone, t * .16 + (n2.rg - .5) * .06), cl = iso(uIsoStone, t * .55 + .3); float ash = smoothstep(.40, .60, n2.r * .5 + n1.g * .3 + n3.b * .2) * uKind.y;
       vec3 ac = mix(uRockA, uRockB, .25 + .5 * n1.r) * (.72 + .36 * n3.g) * (.88 + .22 * ck.b); ac = mix(ac, uRockB * (.7 + .8 * cl.b), .6 * smoothstep(.28, .46, cl.a) * step(.62, cl.b)); ac *= 1. - .42 * (1. - smoothstep(.0, .13, ck.a)) * smoothstep(.45, .6, n1.g * .6 + n2.g * .4);
+      // Fire walks through the cracks far below: a slow wave of ember light that comes from the mountain.
+      vein = fire(.62 * (1. - smoothstep(.0, .15, ck.a)) * smoothstep(.44, .58, n1.g * .6 + n2.g * .4) * smoothstep(.1, 1., sin(uTime * .42 - (t.x * .5 + t.y * .28) + n1.r * 5. - uEvent.x * uTime * 1.2) + uEvent.x * .7)) * uKind.y * (.75 + 1.1 * uEvent.x);
       g = mix(g, ac, ash * .85); bump = mix(bump, (cl.xy - .5) * 1.2 * step(.62, cl.b) + (ck.xy - .5) * .8, ash * (1. - uSnow * .7)); }
     // The floor of a hall that is gone: slabs lie in the grass, whole near its middle, scattered further out.
     if (uKind.z > .01) { vec3 s1 = slabs(t * 1.5 + (n1.rg - .5) * .03); float lie = uKind.z * step(.52, .62 * iso(uIsoNoise, (floor(t * 1.5) + .5) / 1.5 * .043 + .2).r + .38 * s1.y + .12 * own) * (1. - s1.x) * smoothstep(.36, .5, n3.g * .4 + n2.r * .35 + .22 + .1 * own);
       vec3 mc = mix(uRockA, uStratB, .5 + .5 * s1.y) * (.74 + .22 * n3.g + .14 * n1.r); mc = mix(mc, mix(uStone, vec3(.86, .62, .34), .45), clamp(s1.z, 0., 1.) * .45); mc *= .86 + .26 * fract(s1.y * 7.);
+      // The mortar was gold once. A gleam runs out from the hall through every joint that is left.
+      float gleam = goldAt(t, n1.r), near = step(.52, .62 * iso(uIsoNoise, (floor(t * 1.5) + .5) / 1.5 * .043 + .2).r + .38 * s1.y + .12 * own); vein = vec3(1., .50, .13) * uKind.z * gleam * near * (s1.x * .55 + clamp(s1.z, 0., 1.) * .16) * (1. - .5 * uSnow);
       g = mix(g, mc, lie * .9); bump = mix(bump, vec2(s1.y - .5, fract(s1.y * 5.) - .5) * .22, lie); rough1 = mix(rough1, .48, lie * (1. - uSnow)); sn *= 1. - .25 * lie; }
     // Tidal flats: pans of wet mud and salt between the grass, outside the fence.
-    if (uKind2.x > .01) { float pan = uKind2.x * (1. - smoothstep(.1, .6, own)) * smoothstep(.555, .61, n1.g * .45 + n2.r * .45 + n3.g * .1), rim = pan * (1. - pan) * 4.;
-      vec3 mud = mix(uSand * .66, uSeaShal * .55, .35) * (.8 + .4 * n3.g); g = mix(g, mud, pan); g = mix(g, uSand * 1.02, rim * .5); rough1 = mix(rough1, .13, pan * (1. - uSnow)); bump *= 1. - .85 * pan; film += pan * (1. - uSnow) * uSkyC * .10; }
+    if (uKind2.x > .01) { float pan = uKind2.x * (1. - smoothstep(.1, .6, own)) * smoothstep(.575 - .035 * ebb, .625 - .035 * ebb, n1.g * .45 + n2.r * .45 + n3.g * .1), rim = pan * (1. - pan) * 4.;
+      vec3 mud = mix(uSand * .66, uSeaShal * .55, .35) * (.8 + .4 * n3.g); g = mix(g, mud, pan); g = mix(g, uSand * 1.02, rim * .5); rough1 = mix(rough1, .13, pan * (1. - uSnow)); bump *= 1. - .85 * pan; film += pan * (1. - uSnow) * mix(uSkyC * .08, uSeaShal * .16, ebb * smoothstep(.4, .9, pan)); }   // the tide fills them and leaves again
     // Old forest: cushions of moss, brown leaf mould in the hollows.
     if (uKind2.y > .01) { float ms = uKind2.y * smoothstep(.50, .62, n2.r * .5 + n1.r * .3 + n3.r * .2), mould = uKind2.y * smoothstep(.54, .66, n1.g * .5 + n2.g * .5);
-      g = mix(g, uMoss * (.62 + .62 * n3.a) * (.75 + .5 * n3.r), ms * .6); g = mix(g, mix(uSoil, uPathRim, .5) * (.85 + .7 * gb.a), mould * .55 * (1. - .5 * own)); }
+      g = mix(g, uMoss * (.62 + .62 * n3.a) * (.75 + .5 * n3.r), ms * .6); g = mix(g, mix(uSoil, uPathRim, .5) * (.85 + .7 * gb.a), mould * .55 * (1. - .5 * own)); vein = vec3(.10, .62, .30) * w3root(vW3P.xz) * .6; }
     // Along the cliff no tufts grow, so the bare turf takes the brighter tone of the meadow behind it.
     float brim = smoothstep(-.85, -.3, e) * smoothstep(-2.6, -1.2, y);
     g = mix(g, mix(g, mix(uGrassA, uGrassL, .45) * (.52 + .5 * gb.b), .5), brim * .9);
     vec3 col = mix(g, snow, sn);
 
     // Road: packed dirt, flagstones, wheel ruts, prints, moss, grass creeping over ragged edges.
-    float pm = mk.r + (n3.g - .5) * .3, p = 0.;
+    vec3 gold = vec3(0.); float pm = mk.r + (n3.g - .5) * .3, p = 0.;
     if (pm > .19) { pm -= (iso(uIsoGrass, t * .27 + .4).b - .5) * .34 * smoothstep(.40, .62, n3.r * .5 + n2.g * .5); p = smoothstep(.36, .47, pm); } // the grass takes or gives .17 at most
     if (p > 0.) {
       vec4 road = texture2D(uRoad, atRoad);   // r wheel ruts, g prints, b trodden middle
@@ -416,14 +444,14 @@
       dirt = mix(dirt, uMoss * .8, .4 * max(stone, slab) * smoothstep(.56, .68, n3.r * .6 + n1.g * .4) * smoothstep(.1, .7, hill) * (1. - uSnow));
       dirt = mix(dirt, uPathRim, .5 * hill * hill);
       float pave = 0.; vec3 sl = vec3(0.);
-      if (uKind.z > .01) { sl = slabs(t * 2. + .25); pave = uKind.z * (1. - sl.x) * step(.16 + .5 * hill, fract(sl.y * 3.7)); vec3 mc = mix(uStone, uRockA, .55 * step(.5, sl.y)) * (.80 + .26 * n3.g); mc = mix(mc, vec3(.80, .52, .24), clamp(sl.z, 0., 1.) * .5); dirt = mix(dirt, mc * (.88 + .2 * fract(sl.y * 9.)) * (1. - .2 * mark), pave * .94); dirt *= 1. - .45 * uKind.z * sl.x; }
+      if (uKind.z > .01) { sl = slabs(t * 2. + .25); pave = uKind.z * (1. - sl.x) * step(.16 + .5 * hill, fract(sl.y * 3.7)); vec3 mc = mix(uStone, uRockA, .55 * step(.5, sl.y)) * (.80 + .26 * n3.g); mc = mix(mc, vec3(.80, .52, .24), clamp(sl.z, 0., 1.) * .5); dirt = mix(dirt, mc * (.88 + .2 * fract(sl.y * 9.)) * (1. - .2 * mark), pave * .94); dirt *= 1. - .45 * uKind.z * sl.x; gold = vec3(1., .46, .10) * uKind.z * sl.x * goldAt(t, n1.r) * (1.5 - .9 * uSnow) * (1. - .6 * hill); }
       if (uKind2.x > .01) dirt = mix(dirt, uStratB * 1.08, uKind2.x * .7 * smoothstep(.3, .45, gr.a) * step(.82, gr.b));   // shells
       vec2 rb = (st.xy - .5) * 2. * where + (big.xy - .5) * 2.6 * slab + (gr.xy - .5) * .8 * step(.45, gr.b) * (1. - max(stone, slab)) + (vec2(n3.g, n3.r) - .5) * .6;
       rb += vec2(dFdx(road.r + .6 * road.g), dFdy(road.r + .6 * road.g)).x * vec2(.7, -.7) * 1.2;
       float rr = mix(.95, .8, max(stone, slab)); if (pave > 0.) { rb = mix(rb, vec2(sl.y - .5, fract(sl.y * 5.) - .5) * .3 + (n3.rg - .5) * .2, pave); rr = mix(rr, .42, pave); }
       // Winter: drifts creep in from the verge, the middle is trodden to slush, ruts hold dark meltwater.
       if (uSnow > .01) {
-        float tread = clamp(rut * .55 + mark * .5, 0., 1.), lay = (1. - mid) * .92 + (n2.g - .5) * 1.5 + (n3.g - .5) * .9 - tread * .34 - .16;
+        float tread = clamp(rut * .55 + mark * .5, 0., 1.), lay = (1. - mid) * .92 + (n2.g - .5) * 1.5 + (n3.g - .5) * .9 - tread * .34 - .16 - .26 * uKind.z;   // the Throne's pale paving is swept: under drifts nobody would find it
         float drift = smoothstep(.36, .62, lay), slush = smoothstep(.0, .34, lay + .25) * (1. - drift);
         vec3 mush = mix(vec3(.17, .15, .165), vec3(.40, .42, .50), smoothstep(.35, .7, n3.g * .6 + n3.a * .4)) * (1. - .35 * max(rut, mark));
         dirt = mix(dirt, dirt * vec3(.62, .60, .66), uSnow * .75);
@@ -432,6 +460,7 @@
         rb = mix(rb, (vec2(n3.r, n3.b) - .5) * 1.2 + vec2(.5, -.5) * dFdx(lay) * 2., uSnow * drift);
         rr = mix(rr, .28, uSnow * slush * rut);
         p = max(p - uSnow * .5 * drift * (1. - mid), 0.);
+        dirt *= mix(vec3(1.), vec3(.60, .50, .50), uKind.z * uSnow * (1. - .6 * drift));   // and darker and warmer than the violet snow beside it
       }
       // Rain: dark and shining, puddles in the ruts and hollows that mirror what stands around them.
       if (uWet > .01) {
@@ -499,6 +528,7 @@
     float off = (1. - smoothstep(.14, .86, own + (n2.g - .5) * .45 + (n3.r - .5) * .2)) * (1. - .7 * edge);
     col = mix(col, col * uOff, off);
     if (heat > 0.) film += vec3(1., .26, .04) * heat * heat * .17 * (.88 + .12 * sin(uTime * 1.3 + n1.r * 30.)) * (1. - p * .5);
+    film += gold * p + vein * (1. - p) * (1. - bank) * (1. - .55 * own) * (1. - smoothstep(-.8, -.3, e)); // ember and root light never on the road, faint where towers stand
     diffuseColor.rgb = max(col, 0.);
     bumpN = N + vec3(bump.x, 0., bump.y);
     // The front itself: a breath of light in the colour of the coming season.
@@ -541,7 +571,7 @@
     float foam = lather(.8 * smoothstep(.20, .02, lap), tx) * (1. - uIce); c = mix(c, uFoam * .9, foam * .8);
     float al = smoothstep(-.02, .06, m); al = max(al, foam * .9);
     // Ice: pale plates, white cracks, snow blown in from the rim.
-    vec4 ck = texture2D(uTexStone, t * .031 + (n.rg - .5) * .02), ck2 = texture2D(uTexStone, t * .083 + .3 + (n.gr - .5) * .02);
+    vec4 ck = iso(uIsoStone, t * .031 + (n.rg - .5) * .02), ck2 = iso(uIsoStone, t * .083 + .3 + (n.gr - .5) * .02);
     float crack = (1. - smoothstep(.0, .10, ck.a)) + .4 * (1. - smoothstep(.0, .07, ck2.a)) * smoothstep(.45, .6, n.g);
     vec3 ice = mix(vec3(.52, .72, .84), vec3(.26, .50, .68), depth * (.55 + .5 * n.r)) * (.9 + .2 * ck.b);
     ice = mix(ice, vec3(.86, .94, 1.), clamp(crack, 0., 1.) * .75);
@@ -558,8 +588,8 @@
     vec2 rn = rp.xy * mix(.5, .05, uIce) + (ck.xy - .5) * .3 * uIce + dr.xy * .8;
     bumpN = vec3(rn.x, 1., rn.y);
     float gl = spark(t, 4.2, .26) * smoothstep(.1, .3, m) * (1. - uIce) * (1. - off * .6);
-    vec3 hot = vec3(0.); float lk = uKind.x;
-    if (lk > .01) { vec2 lv = lava(t, 1.); float rim = smoothstep(.22, .0, m + (nf.g - .5) * .12), h = clamp(lv.x + .10 * (1. - depth) - rim * .5, 0., 1.);
+    vec3 hot = vec3(0.); float lk = uKind.x;   // uEvent.x: an eruption
+    if (lk > .01) { vec2 lv = lava(t, 1.); lv.x += uEvent.x * (.16 + .14 * sin(uTime * 2.3 + t.x + t.y * 1.7)); float rim = smoothstep(.22, .0, m + (nf.g - .5) * .12), h = clamp(lv.x + .10 * (1. - depth) - rim * .5, 0., 1.);
       vec3 crust = mix(vec3(.035, .026, .030), vec3(.13, .10, .105), lv.y) * (.7 + .6 * nf.a); diffuseColor = mix(diffuseColor, vec4(crust, smoothstep(-.06, .05, m)), lk); hot = fire(h) * (1. - .5 * rim) + vec3(.16, .022, .0) * depth;
       rough1 = mix(rough1, .85, lk); bumpN = mix(bumpN, vec3((nf.r - .5) * 1.4, 1., (nf.g - .5) * 1.4), lk); }
     glint = uGlint * gl * 1.8 * uSunK + mk * (mi.rgb * .9 + uSkyC * (1. - mi.a) * (.16 + .22 * cl) * (.45 + .55 * uSunK)) + dr.z * vec3(.12, .15, .18);
@@ -585,7 +615,7 @@
     float dp = clamp((e - .78) / 1.9 + (n.g - .5) * .25, 0., 1.);
     if (dp < .98) c = mix(bed(t * .8, (rp.xy + r2.xy) * .10 * (.3 + dp), dp, r2.z) * mix(vec3(1.), uSeaShal * 1.8, smoothstep(0., .6, dp)), c, 1. - exp(-dp * 3.4));
     // Tidal flats: long bars of sand just under the surface, some of them dry.
-    float bar = 0.; if (uKind2.x > .01 && sd < 9.) { float b0 = iso(uIsoNoise, t * vec2(.034, .034) + .13).r * .7 + iso(uIsoNoise, t * .09 + .4).g * .3 + (nf.r - .5) * .04; bar = uKind2.x * smoothstep(9., 5., sd) * smoothstep(.9, 1.7, sd); float dry = smoothstep(.635, .652, b0 + .008 * sin(uTime * .5 + n.r * 20.)); c = mix(c, uSeaShal * 1.02, bar * smoothstep(.50, .63, b0) * .8); c = mix(c, uSand * mix(.74, .95, smoothstep(.652, .70, b0)) * (.9 + .2 * nf.g), bar * dry * (1. - uIce)); h *= 1. - .8 * bar * smoothstep(.5, .6, b0); bar *= dry; }
+    float bar = 0.; if (uKind2.x > .01 && sd < 9.) { float b0 = iso(uIsoNoise, t * vec2(.034, .034) + .13).r * .7 + iso(uIsoNoise, t * .09 + .4).g * .3 + (nf.r - .5) * .04; bar = uKind2.x * smoothstep(9., 5., sd) * smoothstep(.9, 1.7, sd); float lvl = .632 + .022 * ebb, dry = smoothstep(lvl - .012, lvl + .022, b0 + .006 * sin(uTime * .5 + n.r * 20.)) * .86, rib = .5 + .5 * sin((t.x + t.y * .35) * 9. + n.r * 40. + nf.g * 6.); c = mix(c, uSeaShal * 1.02, bar * smoothstep(.50, .63, b0) * .8); c = mix(c, mix(uSand * uSeaShal * 1.05, uSand * .62, smoothstep(lvl, lvl + .07, b0)) * (.82 + .16 * nf.g + .14 * rib), bar * dry * (1. - uIce)); /* wet sand, ribbed by the tide */ h *= 1. - .8 * bar * smoothstep(.5, .6, b0); bar *= dry; }
     // Light on the swell: sunward faces lift, lee faces sink, thin crests glow turquoise.
     float lit = dot(h.xy, vec2(.73, -.68));
     c *= clamp(1. + lit * .62 + (h.z - .45) * .34, .42, 1.9);
@@ -613,7 +643,7 @@
     // Winter: a shelf of plates along the shore, breaking up into floes that drift.
     float floe = 0.; vec4 fs = vec4(.5);
     if (uIce > .01) { vec2 fd = t * .05 + vec2(uTime * .0005, 0.) + (nf.rg - .5) * .012;
-    vec4 fl = texture2D(uTexStone, fd); fs = texture2D(uTexStone, t * .083 + (nf.gr - .5) * .012 + sin(uTime * .35 + n.r * 9.) * .0006);
+    vec4 fl = iso(uIsoStone, fd); fs = iso(uIsoStone, t * .083 + (nf.gr - .5) * .012 + sin(uTime * .35 + n.r * 9.) * .0006);
     float bob = .94 + .06 * sin(uTime * .8 + fl.b * 40.), fast = smoothstep(2.1, 1.0, e + (nf.g - .5) * 1.1 + (fs.b - .5) * .7), isF = smoothstep(.26, .32, fl.a) * step(.84, fl.b) * smoothstep(1.7, 2.6, e) * smoothstep(7.5, 3.8, sd) * smoothstep(.49, .58, n.r);
     float isS = smoothstep(.10, .17, fs.a) * smoothstep(.4, .6, fast); floe = uIce * max(isF, isS); float thick = mix(fs.a, fl.a * bob, step(isS, isF));
     vec3 plate = mix(vec3(.38, .60, .72), vec3(.68, .78, .88), smoothstep(.20, .62, thick + (nf.a - .5) * .3)) * (.84 + .26 * nf.r);
@@ -1605,7 +1635,7 @@
         }
         return out;
       };
-      const plain = () => this.u.uKind_0.value.y < 0.01 && this.u.uKind_1.value.y < 0.01;
+      const plain = () => this.u.uKind_0.value.g < 0.01 && this.u.uKind_1.value.g < 0.01;
       W.trim(cliff, { soft: 3, under: [ground], when: plain });
       W.trim(fringe, { soft: 4, when: plain, ghost: true, under: [cliff], points: leaf });
       const wet = (name, frag, more = {}, side = T.FrontSide) =>
@@ -1640,6 +1670,7 @@
         ),
       );
       this.fall.renderOrder = -1;
+      this.fall.material.forceSinglePass = true; // it never overlaps itself; two passes set the material up twice a picture
       for (const m of [this.sea, this.pond, this.fall]) {
         m.receiveShadow = true;
         m.frustumCulled = false;
@@ -1653,6 +1684,10 @@
       this.m4 = new T.Matrix4();
       this.clear = new T.Color();
       this.hidden = [];
+      this.eye = [0, 0, 0, 0]; // what the mirror image shows, see W.mirrorEye
+      this.eyeNow = [0, 0, 0, 0];
+      this.swapped = [];
+      this.placed = new Set(['towers', 'trees', 'rocks', 'scenes', 'animals']); // groups whose copies stand where their matrices say
       this.rocksToShore(W);
     },
 
@@ -1706,6 +1741,8 @@
       } else if (what.season) turn.next = W.season; // see frame
       this.seenMap = key;
       if (moved) {
+        const end = game.path.points[game.path.points.length - 1];
+        W.uniforms.uHearth.value.set(end.x, end.y, W.biome === 'throne' ? 0 : 1, W.biome === 'thornwood' ? 1 : 0); // the King's own lantern is out
         this.findFalls(W);
         yield;
         paintRoad(this.road, game.path);
@@ -1908,6 +1945,10 @@
       this.pond.geometry.dispose();
       this.pond.geometry = g;
       this.pond.visible = ix.length > 0;
+      // Where the mirror image is looked up: the sea shows it from 0.86 tiles off the coast, a pond everywhere.
+      this.pools = W.mirrorGrid(W.COLS * U, W.ROWS * U, ix.length ? [W.SEA, WATER_Y] : [W.SEA], (x, z, y) =>
+        y === W.SEA ? W.islandSD(x / U, z / U) > 0.5 : W.maskAt('water', x / U, z / U) > 0,
+      );
     },
 
     // Springs: where a pond lies close to the coast we can see, its water leaves the rock and falls into the sea.
@@ -2026,16 +2067,17 @@
         M = this.mirrorCam,
         rt = this.mirrorRT,
         u = this.u,
-        vw = C.right - C.left,
-        vh = C.top - C.bottom,
+        vw = C.right - C.left + 2 * MIRROR_PAD,
+        vh = C.top - C.bottom + 2 * MIRROR_PAD,
         v = this.v;
       const w = Math.max(8, Math.round((vw * W.pxPerUnit * W.pr) / 2)),
         h = Math.max(8, Math.round((vh * W.pxPerUnit * W.pr) / 2));
       if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
-      M.left = C.left;
-      M.right = C.right;
-      M.top = C.top;
-      M.bottom = C.bottom;
+      this.mirrorK = W.pxPerUnit;
+      M.left = C.left - MIRROR_PAD;
+      M.right = C.right + MIRROR_PAD;
+      M.top = C.top + MIRROR_PAD;
+      M.bottom = C.bottom - MIRROR_PAD;
       M.near = C.near;
       M.far = C.far;
       M.updateProjectionMatrix();
@@ -2058,10 +2100,18 @@
         .multiply(M.projectionMatrix)
         .multiply(M.matrixWorldInverse);
       u.uReflS.value.set(1 / vw, 1 / vh);
-      const hid = this.hidden;
+      const hid = this.hidden,
+        eye = W.mirrorEye(C, M, this.eye),
+        dry = !W.noTrim && W.uniforms.uWet.value <= 0.01, // the wet road mirrors everything along it
+        PLACED = this.placed,
+        out = (o) =>
+          dry &&
+          o.isInstancedMesh &&
+          (o.userData.foe || PLACED.has(o.parent.name)) &&
+          !W.mirrorShows(o, this.pools, eye);
       hid.length = 0;
       W.scene.traverseVisible((o) => {
-        if (o.userData.noMirror) {
+        if (o.userData.noMirror || out(o)) {
           hid.push(o);
           return;
         }
@@ -2069,6 +2119,17 @@
           hid.push(o);
       });
       for (const o of hid) o.visible = false;
+      // From afar the models come in a rough copy (see roughOf in trim.js).
+      const swap = this.swapped;
+      swap.length = 0;
+      if (!W.noTrim && W.pxPerUnit * W.pr < 2.8 && W.roughOf)
+        W.scene.traverseVisible((o) => {
+          const g = o.isMesh && o !== this.ground && o !== this.fringe && W.roughOf(o.geometry);
+          if (g) {
+            swap.push(o, o.geometry);
+            o.geometry = g;
+          }
+        });
       const bg = W.scene.background,
         sh = R.shadowMap.autoUpdate,
         a = R.getClearAlpha();
@@ -2090,6 +2151,14 @@
       R.shadowMap.autoUpdate = sh;
       R.setClearColor(this.clear, a);
       for (const o of hid) o.visible = true;
+      for (let i = 0; i < swap.length; i += 2) swap[i].geometry = swap[i + 1];
+    },
+
+    inMirror(W) {
+      const a = this.eye,
+        b = W.mirrorEye(W.camera, W.camera, this.eyeNow),
+        k = W.pxPerUnit / this.mirrorK;
+      return b[0] >= a[0] && b[1] >= a[1] && b[2] <= a[2] && b[3] <= a[3] && k < 1.25 && k > 0.8;
     },
 
     // A changed ground is drawn with the full grid until the lean one is worked out, a millisecond a frame.
@@ -2121,6 +2190,12 @@
         if (s !== turn.to) this.begin(W, s);
       }
       turn.step(dt);
+      // The lantern flares up as it sends the new season out.
+      if (turn.stage === 'run' && turn.from !== turn.to) {
+        const h = W.uniforms.uHearth.value,
+          k = W.smooth(FIRST, 0.25, this.u.uTurn.value) * W.smooth(LAST, 0.6, this.u.uTurn.value);
+        if (h.z > 0) W.light(h.x * W.U, 95, h.y * W.U, 0xffd488, 0.09 * k, 420);
+      }
       const f = u.uTurn.value;
       u.uTurnSea.value = f > 2 ? 1 : W.smooth(FIRST, LAST, f);
       snow.y += (this.snowTo(W, turn.to) - snow.y) * k;
@@ -2133,12 +2208,15 @@
       u.uSwell.value += dt * (0.62 + 0.75 * u.uSeas.value);
       u.uFlow.value += dt * (1 - this.ice) * (1 + 0.35 * u.uRain.value);
       u.uSunK.value = Math.min(1.1, this.sunLight.intensity / 3.8);
-      // A still camera needs a new mirror image only every fourth frame (see W.beat in core.js). W.view leaves out the per-frame jitter of the camera.
-      const c = W.view,
-        at = c.cx + c.cy * 3 + c.w * 7;
-      if (W.shown && (W.beat === 1 || at !== this.seenAt)) {
-        this.seenAt = at;
-        this.drawMirror(W);
+      // A new mirror image is needed only every fourth frame (see W.beat in core.js), also while the camera moves: the image
+      // stays where it was drawn in the world, and it is a little wider than the screen. Sooner only when the screen leaves it.
+      // A picture that is dealt over several page frames draws it in the second, because the first is the longest.
+      W.late = null;
+      if (!W.shown) return;
+      if (!this.inMirror(W)) this.drawMirror(W);
+      else if (W.beat === 1) {
+        if (W.slices > 1) W.late = this;
+        else this.drawMirror(W);
       }
     },
   });

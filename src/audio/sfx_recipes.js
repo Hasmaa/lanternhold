@@ -2330,22 +2330,56 @@ globalThis.SfxRecipePacks.push(function overhaulPack() {
       drive: 1.2,
     },
     (k, r, v) => {
-      // timber raised, seated, and the whole tower rings
-      creakWood(k, r, 0, 0.34, 0.42, 230, 20, 60);
-      whoosh(k, r, 0, 0.6, 260, 860, 0.4, 0.62);
-      log(k, r, 0.42, 0.6, 156, 0.24);
-      thump(k, r, 0.42, 0.5, 118, 0.3);
-      wood(k, r, 0.5, 0.3, 300);
-      hum(k, 0.3, 0.32, v.f0 * 2, 2.4, 0.4, [
+      // the old tower flies apart, the new one falls out of the sky, strikes at 0.7 s, and rings
+      creakWood(k, r, 0, 0.24, 0.42, 230, 20, 60);
+      crumbs(k, r, 0.02, 0.26, 0.3, 14);
+      whoosh(k, r, 0.2, 0.7, 980, 240, 0.48, 0.54);
+      log(k, r, 0.7, 0.66, 150, 0.24);
+      thump(k, r, 0.7, 0.62, 112, 0.34);
+      k.strike({ t: 0.704, mat: 'stone', f: 196 * (1 + r.j(0.04)), d: 0.14, tc: 0.0035, pos: 0.3, amp: 0.4 });
+      wood(k, r, 0.77, 0.3, 300);
+      hum(k, 0.66, 0.32, v.f0 * 2, 2.4, 0.4, [
         [1, 1],
         [1.003, 0.7],
         [1.5, 0.5],
         [2, 0.3],
       ]);
-      [2, 3, 4, 6].forEach((m, i) => bar(k, 0.46 + 0.1 * i, v.f0 * m, 0.3 - 0.04 * i, 1.2));
-      pebbles(k, r, 0.46, 0.1, 0.6, 12);
+      [2, 3, 4, 6].forEach((m, i) => bar(k, 0.74 + 0.08 * i, v.f0 * m, 0.3 - 0.04 * i, 1.2));
+      pebbles(k, r, 0.74, 0.1, 0.5, 12);
     },
   );
+  // A boss's attack is broken: the guard cracks, something heavy drops, and three notes climb out of it.
+  add(
+    'boss_break',
+    { cat: 'ability', n: 2, roots: [60, 60], snap: 'tonic', dur: 1.7, lp: 3000, hp: 90, pri: 95, width: 0.6, wet: 0.2 },
+    (k, r, v) => {
+      iron(k, r, 0.002, 0.34, 330, 0.5, 0.003);
+      k.strike({ t: 0.004, mat: 'stone', f: 214 * (1 + r.j(0.04)), d: 0.12, tc: 0.0035, pos: 0.3, amp: 0.42 });
+      crumbs(k, r, 0.03, 0.2, 0.45, 18);
+      thump(k, r, 0.15, 0.4, 122, 0.3);
+      [1, 1.5, 2].forEach((m, i) => {
+        bar(k, 0.12 + 0.085 * i, v.f0 * m, 0.34 - 0.03 * i, 0.9);
+        tine(k, 0.124 + 0.085 * i, v.f0 * m, 0.22, 1);
+      });
+    },
+  );
+  // One more hit that counts against his attack: a dry tap with a note in it.
+  add(
+    'boss_tick',
+    { cat: 'action', n: 3, roots: [67, 67, 67], snap: 'chord', dur: 0.4, lp: 3000, hp: 120, width: 0.3, trim: -5 },
+    (k, r, v) => {
+      wood(k, r, 0.002, 0.34, 420);
+      tine(k, 0.003, v.f0, 0.34, 0.32);
+    },
+  );
+  // Shears through a root: the blades close, the root snaps, the cut end drops into the leaves.
+  add('root_snip', { cat: 'action', n: 4, dur: 0.5, lp: 3000, hp: 110, width: 0.35, trim: -1 }, (k, r) => {
+    iron(k, r, 0.002, 0.16, 620, 0.1, 0.002);
+    iron(k, r, 0.055, 0.24, 760, 0.09, 0.002);
+    wood(k, r, 0.066, 0.5, 520, 0.9);
+    wood(k, r, 0.1, 0.26, 340);
+    leaves(k, r, 0.12, 0.13, 0.22, 9);
+  });
   add(
     'star',
     { cat: 'action', n: 3, roots: [60, 64, 67], dur: 1.1, lp: 2800, hp: 100, width: 0.5, wet: 0.2 },
@@ -2403,6 +2437,86 @@ globalThis.SfxRecipePacks.push(function overhaulPack() {
         [2, 0.3],
       ]);
       [2, 2.5, 3].forEach((m, i) => tine(k, 0.5 + 0.1 * i, v.f0 * m, 0.2, 0.9));
+    },
+  );
+  add(
+    'gift_open',
+    { cat: 'action', n: 2, roots: [60, 60], snap: 'tonic', dur: 1.7, lp: 2800, hp: 90, width: 0.55, wet: 0.2, trim: 2 },
+    (k, r, v) => {
+      // the lid pops off like a cork, paper rustles, and four notes jump out of the box
+      k.strike({
+        t: 0.002,
+        mat: 'gourd',
+        f: 300 * (1 + r.j(0.04)),
+        d: 0.13,
+        tc: 0.0045,
+        bend: -0.35,
+        bendT: 0.05,
+        amp: 0.5,
+      });
+      thump(k, r, 0.004, 0.34, 142, 0.14);
+      leaves(k, r, 0.03, 0.2, 0.32, 18, 'early');
+      whoosh(k, r, 0.01, 0.3, 380, 1000, 0.09, 0.32);
+      [
+        [0.09, 1, 0.26],
+        [0.17, 1.25, 0.26],
+        [0.25, 1.5, 0.28],
+        [0.36, 2, 0.34],
+      ].forEach(([t, m, a]) => {
+        bar(k, t, v.f0 * m, a, 0.7);
+        tine(k, t, v.f0 * m, a * 0.7, 0.9);
+      });
+      wood(k, r, 0.62 + r.j(0.03), 0.2, 330); // the lid comes down
+    },
+  );
+  add(
+    'isle_thaw',
+    { cat: 'action', n: 2, roots: [55, 55], snap: 'tonic', dur: 2.3, lp: 2600, hp: 90, width: 0.7, wet: 0.24 },
+    (k, r, v) => {
+      // the ice gives in small cracks, the snow slides off, water drips, and it turns warm underneath
+      crumbs(k, r, 0.001, 0.34, 0.6, 20);
+      creakWood(k, r, 0.02, 0.16, 0.4, 420, 14, 34);
+      whoosh(k, r, 0.1, 0.34, 320, 720, 0.5, 1.2);
+      drops(k, r, 0.4, 0.26, 1.2, 12, 640);
+      hum(k, 0.15, 0.3, v.f0, 2, 0.9, [
+        [1, 1],
+        [1.003, 0.7],
+        [1.5, 0.4],
+        [2, 0.3],
+      ]);
+    },
+  );
+  add(
+    'lantern_lit',
+    { cat: 'action', n: 2, roots: [60, 60], snap: 'tonic', dur: 1.8, lp: 2700, hp: 90, width: 0.5, wet: 0.22 },
+    (k, r, v) => {
+      // the wick takes the flame with a soft breath, and the light rings: the fifth, then the key note above it
+      flame(k, r, 0.001, 0.5, 0.45, 600);
+      crackle(k, r, 0.03, 0.16, 0.3, 6);
+      [
+        [0.12, 1.5, 0.3],
+        [0.27, 2, 0.38],
+      ].forEach(([t, m, a]) => {
+        tine(k, t, v.f0 * m, a, 1.2);
+        bar(k, t, v.f0 * m, a * 0.7, 0.8);
+      });
+      hum(k, 0.1, 0.2, v.f0, 1.5, 0.35);
+    },
+  );
+  add(
+    'wave_call',
+    { cat: 'action', n: 2, roots: [60, 60], snap: 'tonic', dur: 1, lp: 2700, hp: 100, width: 0.4, wet: 0.16 },
+    (k, r, v) => {
+      // two knocks on the table and a quick rising call: bring on the next
+      [
+        [0.002, 1, 0.3],
+        [0.11, 1.5, 0.34],
+        [0.22, 2, 0.4],
+      ].forEach(([t, m, a], i) => {
+        if (i < 2) wood(k, r, t, 0.3, 300 + 70 * i);
+        bar(k, t, v.f0 * m, a, 0.5);
+        tine(k, t, v.f0 * m, a * 0.6, 0.6);
+      });
     },
   );
   add(
@@ -2884,6 +2998,215 @@ globalThis.SfxRecipePacks.push(function overhaulPack() {
     const w = VOICES[id];
     add('voice_' + id, Object.assign({ cat: 'voice', n: 8, roots: w.roots, dur: w.d * 1.9 + 0.12, pri: 5 }, w.s), w.b);
   }
+
+  // ---------- the great moments of the islands (rules/grounds.js, world3d/island_events.js) ----------
+  // Cinderpeak wakes: far drums under the ground, the mountain breathes out, stones roll down its side.
+  add(
+    'erupt_wake',
+    { cat: 'action', n: 2, dur: 3, lp: 1500, hp: 75, pri: 5, wet: 0.3, width: 0.6, lazy: true },
+    (k, r) => {
+      for (const [t, a] of [
+        [0.02, 0.5],
+        [0.34, 0.36],
+        [0.6, 0.62],
+      ])
+        thump(k, r, t, a, 118, 0.6);
+      k.noise({
+        t: 0.1,
+        dur: 2.8,
+        amp: 0.9,
+        color: 'pink',
+        shape: 'swell',
+        peak: 0.65,
+        pow: 1.5,
+        d: 2,
+        flut: { rate: 9, depth: 0.6 },
+        filters: [['bp', 210, 420, 0.7, 1.1]],
+      });
+      flame(k, r, 0.62, 0.5, 1.4, 480);
+      pebbles(k, r, 0.8, 0.2, 1.5, 22, 520);
+    },
+  );
+  // The ground over a vent splits: dry stones, quicker and quicker, and a breath of heat behind them.
+  add(
+    'vent_open',
+    { cat: 'action', n: 3, dur: 1, lp: 2000, hp: 90, pri: 3, wet: 0.12, width: 0.4, lazy: true },
+    (k, r) => {
+      [0.02, 0.24, 0.42, 0.56, 0.66, 0.74].forEach((t, i) =>
+        clay(k, r, t + r.j(0.015), 0.2 + 0.05 * i, 190 + 24 * i, 0.12),
+      );
+      crumbs(k, r, 0.05, 0.16, 0.7, 14);
+      k.noise({
+        dur: 0.95,
+        amp: 0.6,
+        color: 'pink',
+        shape: 'swell',
+        peak: 0.75,
+        pow: 2,
+        d: 0.18,
+        flut: { rate: 20, depth: 0.5 },
+        filters: [['bp', 300, 640, 0.8, 0.8]],
+      });
+    },
+  );
+  // Lava leaves the ground: a soft deep push, a tongue of fire, and heavy drops that land one by one.
+  add(
+    'vent_burst',
+    { cat: 'impact', n: 5, dur: 1.7, lp: 2200, hp: 80, pri: 4, wet: 0.16, width: 0.5, lazy: true },
+    (k, r) => {
+      const p = 1 + r.j(0.06);
+      thump(k, r, 0.004, 0.6, 124 * p, 0.42);
+      k.noise({
+        dur: 1,
+        amp: 0.9,
+        color: 'pink',
+        a: 0.02,
+        d: 0.6,
+        flut: { rate: 15, depth: 0.55 },
+        filters: [
+          ['lp', 1700, 320, 0.6, 0.5],
+          ['hp', 120, 0, 0.6],
+        ],
+      });
+      k.bubbles({ t: 0.05, spread: 0.45, n: 9, f: 210 * p, fj: 0.5, rise: 0.7, d: 0.11, amp: 0.3, wide: 0.6 });
+      for (let i = 0; i < 5; i++) clay(k, r, 0.62 + 0.13 * i + r.j(0.05), 0.2 - 0.02 * i, 180 + 40 * r(), 0.11);
+      crackle(k, r, 0.5, 0.16, 1, 14);
+    },
+  );
+  // The sea comes over the land: one long wave from right to left, and small water after it.
+  add(
+    'tide_in',
+    { cat: 'action', n: 2, dur: 3, lp: 2200, hp: 95, pri: 5, wet: 0.24, width: 0.7, lazy: true },
+    (k, r) => {
+      k.noise({
+        dur: 3,
+        amp: 1,
+        color: 'pink',
+        shape: 'swell',
+        peak: 1.05,
+        pow: 1.6,
+        d: 1.8,
+        flut: { rate: 7, depth: 0.4 },
+        filters: [['bp', 300, 760, 0.6, 1.2]],
+      });
+      k.noise({
+        t: 0.95,
+        dur: 1.9,
+        amp: 0.45,
+        color: 'pink',
+        a: 0.2,
+        d: 1.5,
+        flut: { rate: 24, depth: 0.6 },
+        filters: [['bp', 1100, 520, 0.7, 1.4]],
+      });
+      k.bubbles({ t: 0.7, spread: 2, n: 36, f: 430, fj: 0.8, rise: 0.5, d: 0.08, amp: 0.2, wide: 0.9 });
+    },
+  );
+  // And goes again: it draws back with a long breath, and the sand trickles.
+  add(
+    'tide_out',
+    { cat: 'action', n: 2, dur: 2.8, lp: 2000, hp: 95, pri: 4, wet: 0.22, width: 0.7, lazy: true },
+    (k, r) => {
+      k.noise({
+        dur: 2.6,
+        amp: 0.9,
+        color: 'pink',
+        a: 0.35,
+        d: 2,
+        flut: { rate: 5, depth: 0.5 },
+        filters: [['bp', 720, 260, 0.6, 2]],
+      });
+      k.bubbles({ t: 0.3, spread: 2.1, n: 30, f: 520, fj: 0.7, rise: 0.4, d: 0.06, amp: 0.22, wide: 0.9 });
+    },
+  );
+  // Thornwood answers: old wood stretches, and light climbs through it on wooden bars.
+  add(
+    'roots_run',
+    {
+      cat: 'action',
+      n: 2,
+      roots: [62, 62],
+      snap: 'tonic',
+      dur: 2.4,
+      lp: 2300,
+      hp: 95,
+      pri: 4,
+      wet: 0.28,
+      width: 0.6,
+      lazy: true,
+    },
+    (k, r, v) => {
+      creakWood(k, r, 0.02, 0.3, 0.9, 210, 16, 44);
+      creakWood(k, r, 0.3, 0.2, 0.7, 290, 20, 52);
+      leaves(k, r, 0.2, 0.16, 1.2, 26);
+      [1, 1.5, 2, 2.25, 3].forEach((m, i) =>
+        k.strike({
+          t: 0.18 + 0.17 * i,
+          mat: 'marimba',
+          f: v.f0 * m,
+          d: 0.9,
+          tc: 0.0048,
+          pos: r(),
+          cents: 5,
+          amp: 0.2 - 0.018 * i,
+          wide: 0.7,
+        }),
+      );
+      hum(k, 0.7, 0.16, v.f0, 1.6, 0.5);
+    },
+  );
+  // The King's dark: the air is drawn in, a hollow choir passes, and three black stones keep ringing.
+  add(
+    'dark_sweep',
+    { cat: 'action', n: 2, dur: 3, lp: 1600, hp: 80, pri: 5, wet: 0.32, width: 0.7, lazy: true },
+    (k, r) => {
+      k.noise({
+        dur: 2.9,
+        amp: 0.6,
+        color: 'pink',
+        shape: 'swell',
+        peak: 1,
+        pow: 1.8,
+        d: 1.8,
+        flut: { rate: 4, depth: 0.5 },
+        filters: [['bp', 520, 230, 0.8, 1.4]],
+      });
+      for (const [f, a] of [
+        [110, 0.42],
+        [164.8, 0.3],
+      ])
+        k.vox({
+          t: 0.1,
+          dur: 2.7,
+          f,
+          f1: f * 1.02,
+          f2: f * 0.94,
+          breath: 0.6,
+          soft: 2.6,
+          vib: { rate: 3.4, depth: 0.012 },
+          a: 0.7,
+          d: 1.8,
+          form: [
+            [340, 460, 4, 1],
+            [760, 620, 5, 0.35],
+          ],
+          amp: a,
+        });
+      [1, 1.2, 1.4].forEach((t, i) =>
+        k.strike({
+          t,
+          mat: 'bronze',
+          f: [220, 261.6, 329.6][i] * (1 + r.j(0.004)),
+          d: 1.5,
+          tc: 0.007,
+          pos: 0.4,
+          cents: 9,
+          amp: 0.17,
+          wide: 0.7,
+        }),
+      );
+    },
+  );
 
   // Selecting the new towers.
   add('sel_thorn', { drive: 2.2, cat: 'ui', n: 3, dur: 0.45, lp: 2300, hp: 100, pri: 4, room: 0.2 }, (k, r) => {

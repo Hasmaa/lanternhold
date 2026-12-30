@@ -1489,7 +1489,7 @@
   ];
   function stepPeople(time, dt, game) {
     const d = S.dummy,
-      win = uKeep.uWin.value,
+      win = Math.max(uKeep.uWin.value, W.feel ? W.feel.keep : 0), // the last wave is won, or a wave was perfect
       gone = uKeep.uFallen.value > 0.4;
     S.alarm =
       (S.alarm || 0) +
@@ -2389,21 +2389,28 @@
     o.renderOrder = 6;
     return o;
   }
-  const uShaft = { value: 1 };
+  const uShaft = { value: 1 },
+    uErupt = { value: 0 }, // 0..1: how awake the mountain of Cinderpeak is (W3.event in island_events.js)
+    uBurst = { value: 99 }; // seconds since it burst
   // The plume of the mountain: rolling smoke lit from the crater, and sparks.
   function plume(at) {
     const K = [];
     for (let i = 0; i < 26; i++) K.push(i / 26, 0, rnd(i, 230), rnd(i, 231));
     for (let i = 0; i < 18; i++) K.push(i / 18, 1, rnd(i, 232), rnd(i, 233));
+    for (let i = 0; i < 64; i++) K.push(i / 64, 2, rnd(i, 234), rnd(i, 235)); // the throw at the start of an eruption
     const o = sprites(
       { aK: [4, K] },
-      `attribute vec4 aK; varying vec2 vU; varying vec4 vK; void main(){ vU = uv * 2. - 1.; float t = fract(aK.x + uTime * (aK.y > .5 ? .16 : .022)); vec3 p = vec3(${at.map((v) => v.toFixed(2)).join(',')});
-        p.y += aK.y > .5 ? t * (34. + 26. * aK.z) - t * t * 20. : t * 96.; vec2 w = vec2(1., -.4) * pow(t, 1.35) * (aK.y > .5 ? 18. : 120.); p.xz += w + (aK.zw - .5) * (aK.y > .5 ? 34. * t : 12. + 26. * t); vec4 mv = viewMatrix * vec4(p, 1.);
-        mv.xy += position.xy * (aK.y > .5 ? 3.4 * (1. - t) : 24. + 74. * t); mv.z += 8.; vK = vec4(t, aK.y, aK.z * 40., 0.); gl_Position = projectionMatrix * mv; }`,
-      `varying vec2 vU; varying vec4 vK; void main(){ float r = length(vU), t = vK.x; if (vK.y > .5) { float a = pow(max(0., 1. - r), 2.) * smoothstep(1., .6, t); gl_FragColor = vec4(vec3(3.2, 1.1, .2), a); return; }
+      `attribute vec4 aK; uniform float uErupt, uBurst; varying vec2 vU; varying vec4 vK; void main(){ vU = uv * 2. - 1.;
+        if (aK.y > 1.5) { float a = uBurst - aK.x * aK.x * 2.6, len = 1.5 + .9 * aK.w, u = a / len; vK = vec4(clamp(u, 0., 1.), 2., aK.z * 40., 0.); if (u < 0. || u > 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+          float an = aK.z * 6.2832, sp = 12. + 34. * aK.w; vec3 q = vec3(${at.map((v) => v.toFixed(2)).join(',')}) + vec3(cos(an) * sp * a, (74. + 62. * fract(aK.z * 7.3)) * a - 62. * a * a, sin(an) * sp * a); vec4 m = viewMatrix * vec4(q, 1.); m.xy += position.xy * (7. + 6. * fract(aK.w * 5.1)) * (1. - .45 * u); m.z += 10.; gl_Position = projectionMatrix * m; return; }
+        float t = fract(aK.x + uTime * (aK.y > .5 ? .16 : .022)); vec3 p = vec3(${at.map((v) => v.toFixed(2)).join(',')});
+        p.y += aK.y > .5 ? (t * (34. + 26. * aK.z) - t * t * 20.) * (1. + 2.6 * uErupt) : t * 96.; vec2 w = vec2(1., -.4) * pow(t, 1.35) * (aK.y > .5 ? 18. : 120.); p.xz += w + (aK.zw - .5) * (aK.y > .5 ? 34. * t * (1. + 2.4 * uErupt) : 12. + 26. * t); vec4 mv = viewMatrix * vec4(p, 1.);
+        mv.xy += position.xy * (aK.y > .5 ? 3.4 * (1. - t) * (1. + 1.7 * uErupt) : (24. + 74. * t) * (1. + .45 * uErupt)); mv.z += 8.; vK = vec4(t, aK.y, aK.z * 40., 0.); gl_Position = projectionMatrix * mv; }`,
+      `uniform float uErupt; varying vec2 vU; varying vec4 vK; void main(){ float r = length(vU), t = vK.x; if (vK.y > 1.5) { float n = w3noise(vU * 1.6 + vK.z), d = r + (n - .5) * .5, a = smoothstep(.72, .6, d); if (a < .01) discard; gl_FragColor = vec4(mix(mix(vec3(3.2, 1.4, .25), vec3(1.6, .22, .03), smoothstep(.15, .5, d + .5 * t)), vec3(.10, .04, .04), smoothstep(.55, 1., t + .3 * n)), a * smoothstep(1., .9, t)); return; }
+        if (vK.y > .5) { float a = pow(max(0., 1. - r), 2.) * smoothstep(1., .6, t); gl_FragColor = vec4(vec3(3.2, 1.1, .2), a); return; }
         float n = w3fbm(vU * 1.5 + vK.z + vec2(0., -uTime * .06)), n2 = w3noise(vU * 4. + vK.z * 2.), a = smoothstep(1., .25, r + (n - .5) * 1.1) * smoothstep(0., .06, t) * smoothstep(1., .35, t) * .42; float lit = clamp(.5 - vU.x * .45 + vU.y * .35 + (n - .5) * 1.2 + (n2 - .5) * .3, 0., 1.);
-        gl_FragColor = vec4(mix(vec3(.15, .115, .16), vec3(.72, .50, .44), lit) + vec3(1.5, .34, .05) * exp(-t * 9.) * (1. - lit * .5), a); }`,
-      {},
+        gl_FragColor = vec4(mix(vec3(.15, .115, .16), vec3(.72, .50, .44), lit) + vec3(1.5, .34, .05) * exp(-t * mix(9., 2.6, uErupt)) * (1. + uErupt) * (1. - lit * .5), a); }`,
+      { uniforms: { uErupt, uBurst } },
     );
     o.renderOrder = 7;
     return o;
@@ -2734,6 +2741,7 @@
     S.beam.visible = W.biome !== 'throne';
     for (const k in S.marks) if (S.marks[k].mesh) S.marks[k].mesh.visible = S.marks[k] === mark;
     S.plume.visible = W.biome === 'cinderpeak';
+    uErupt.value = 0;
     S.shards.visible = W.biome === 'throne';
     // Foam rings: the mill's belong to what stands in its place.
     const d = S.dummy;
@@ -2759,6 +2767,7 @@
           list.length >= 9 ||
           BLOCKS[key] ||
           RUINS.has(key) ||
+          GROUNDS.has(key) ||
           game.path.cells.has(key) ||
           hash(c, r, 70) < (k ? 0.6 : 0.86)
         )
@@ -2768,6 +2777,17 @@
     swap('flies', butterflies(list));
   }
 
+  // A click on the sea at a map point (world px): a boat there hops and rings its bell.
+  W3.pokeSea = (sx, sy) => {
+    const m = S.boats && S.boats.instanceMatrix.array;
+    for (let i = 0; m && i < BOATS.length; i++) {
+      const p = proj(m[i * 16 + 12] / U, m[i * 16 + 14] / U);
+      if (Math.abs(p.sx - sx) > 22 || Math.abs(p.sy - 0.866 * (W.SEA + 12) - sy) > 24) continue;
+      BOATS[i].hop = 1;
+      return 'boat';
+    }
+    return '';
+  };
   W3.register('landmarks', {
     init(w) {
       W = w;
@@ -2897,7 +2917,7 @@
           const q = seaPoint(dx, sy);
           return [q.x * U, q.y * U];
         };
-      S.markAt = sp(...sm.at);
+      W.mark = S.markAt = sp(...sm.at);
       S.millXZ = sp(...MILL);
       S.marks = sm.marks;
       const MILLV = `uniform float uNoMill; const vec4 uMillAt = vec4(${[...S.millXZ, ...S.markAt].map((v) => v.toFixed(2)).join(',')});`;
@@ -3025,24 +3045,34 @@
       if (what.map || what.season || what.owned) placeButterflies(game);
     },
     frame(w, game, time, dt) {
+      if (S.plume && S.plume.visible) {
+        const v = W.event,
+          peak = 1 - W.smooth(1.5, 5, v.burst);
+        uErupt.value += (Math.max(peak, 0.6 * v.heat) - uErupt.value) * (1 - Math.exp(-dt * 3));
+        uBurst.value = v.burst;
+        if (v.heat > 0.01) {
+          const c = S.marks.cinderpeak.smoke;
+          W.light(c[0] + S.markAt[0], c[1] + 26, c[2] + S.markAt[1], 0xff7a28, 0.12 * uErupt.value, 330);
+        }
+      }
       // Portal: a flare when a wave begins, a smaller one for each arrival.
       if (seen.game !== game || seen.path !== game.path) {
         seen.game = game;
         seen.path = game.path;
-        seen.wave = !!game.waveActive;
+        seen.wave = game.waveActive ? game.wave : 0;
         seen.queue = 0;
         seen.lives = game.lives;
         seen.max = Math.max(20, game.lives || 0);
         uKeep.uHurt.value = uKeep.uDmg.value = uKeep.uFire.value = uKeep.uFallen.value = uKeep.uWin.value = S.fall = 0;
         if (seen.ev && seen.ev.off) seen.ev.off('td:waveClear', seen.on);
         seen.ev = game.events;
-        seen.on = () => {
-          uLan.uGlory.value = 1;
+        seen.on = (p) => {
+          if (!p || !p.called) uLan.uGlory.value = 1;
         };
         if (seen.ev && seen.ev.on) seen.ev.on('td:waveClear', seen.on);
       }
       const q = game.queue ? game.queue.length : 0,
-        start = game.waveActive && !seen.wave,
+        start = game.waveActive && seen.wave !== game.wave, // a wave can be called into the one before it
         roads = (game.path.lanes || [0]).length,
         laneOf = (o) =>
           (((o && o.lane) | 0) % 100) %
@@ -3095,7 +3125,7 @@
         G.crown.scale.set(1.55, 1.2, 1.55);
         G.crown.rotation.y = G.spin += dt * (0.35 + 1.4 * bz + 1.6 * f.value);
       });
-      seen.wave = !!game.waveActive;
+      seen.wave = game.waveActive ? game.wave : 0;
       seen.queue = q;
       // Real light on the ground and on whoever passes: the firelit hall, the road lamps.
       L.set(-1, 13, 6).applyMatrix4(S.keep.matrixWorld);
@@ -3194,9 +3224,14 @@
           dz = ct * b.b;
         const swell = 1 + 1.9 * uSail.uFurl.value,
           yaw = Math.atan2(-dz, dx);
-        d.position.set(x, W.SEA + 0.6 + Math.sin(time * 1.1 + i * 2) * 0.7 * swell, z);
+        const hop = b.hop > 0 ? (b.hop -= dt) : 0; // it was clicked (W3.pokeSea)
+        d.position.set(
+          x,
+          W.SEA + 0.6 + Math.sin(time * 1.1 + i * 2) * 0.7 * swell + 12 * Math.abs(Math.sin(hop * 7)) * hop,
+          z,
+        );
         d.rotation.set(
-          Math.sin(time * 0.8 + i) * 0.05 * swell + 0.07,
+          Math.sin(time * 0.8 + i) * 0.05 * swell + 0.07 + 0.3 * hop * Math.sin(hop * 13),
           yaw,
           Math.sin(time * 1.1 + i * 2 + 0.8) * 0.045 * swell,
           'YXZ',

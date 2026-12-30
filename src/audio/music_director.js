@@ -97,7 +97,7 @@ Object.assign(IsoGame.prototype, {
     }
     if (hasMusic && !attract && Music.song && Music.song.name) {
       this.time.delayedCall(700, () => {
-        if (!this.over) this.showMsg('Now playing: ' + Music.song.name, 2200);
+        if (!this.over && !this.scenes && !this.coach?.cur) this.showMsg('Now playing: ' + Music.song.name, 2200);
       });
     }
 
@@ -107,8 +107,8 @@ Object.assign(IsoGame.prototype, {
       Music.setPhase?.('wave');
       Music.stinger?.('waveStart');
     });
-    this.listen('td:waveClear', ({ flawless, final }) => {
-      if (!hasMusic || final) return; // the last wave ends the run: td:end resolves it
+    this.listen('td:waveClear', ({ flawless, final, called }) => {
+      if (!hasMusic || final || called) return; // the last wave ends the run: td:end resolves it
       Music.stinger?.(flawless ? 'flawless' : 'waveClear');
       Music.setPhase?.('build');
     });
@@ -169,7 +169,7 @@ Object.assign(IsoGame.prototype, {
         });
     });
     this.listen('td:seasonTurn', ({ season }) => {
-      if (hasMusic) Music.setSeason?.(season);
+      if (hasMusic && !this.over) Music.setSeason?.(season);
       if (hasAmb) Ambience.setState(season, this.weatherKey());
     });
     this.listen('td:lightning', (ev) => {

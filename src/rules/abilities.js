@@ -18,7 +18,7 @@ globalThis.ABILITIES = {
   },
   nova: {
     key: 'E',
-    name: 'Frost nova',
+    name: 'Frost Nova',
     cd: 45000,
     aim: 'Click where the nova bursts (right-click cancels)',
     text: 'Slows everyone in a wide circle.',
@@ -47,6 +47,7 @@ Object.assign(IsoGame.prototype, {
       this[k + 'Armed'] = false;
     }
     this.dawnUntil = 0;
+    this.dawnMore = 0; // ms that kills have added to this Dawnlight (Long Morning)
   },
 
   // Whether this run has an ability (Run.abilities; everything when there is no list).
@@ -75,7 +76,7 @@ Object.assign(IsoGame.prototype, {
       return { dmg, radius: 1.6, burnDps: 6 + 2 * Math.max(1, wave || 1), burnMs: 2000, falls: M.meteors };
     if (kind === 'nova') return { dmg, radius: 2.2, slow: 0.5, slowMs: 3500, freezeMs: M.novaFreeze };
     if (kind === 'bloom') return { dmg, radius: 1.9, rootMs: 3000, poison: M.bloomPoison };
-    if (kind === 'dawn') return { dmg: 0, radius: 0, rate: 1.5, ms: 5000 * M.dawnLong };
+    if (kind === 'dawn') return { dmg: 0, radius: 0, rate: 1.5, ms: 5000 };
     return { dmg: 0 };
   },
 
@@ -107,7 +108,7 @@ Object.assign(IsoGame.prototype, {
     if (this.bloomCd > 0) this.bloomCd = Math.max(0, this.bloomCd - delta);
     if (this.dawnCd > 0) this.dawnCd = Math.max(0, this.dawnCd - delta);
     if (this.dawnUntil && this.gameTime >= this.dawnUntil) {
-      this.dawnUntil = 0;
+      this.dawnUntil = this.dawnMore = 0;
       this.events.emit('td:ability', { kind: 'dawn', phase: 'end', x: MAP_C / 2, y: MAP_R / 2, radius: 0 });
     }
   },
@@ -183,9 +184,12 @@ Object.assign(IsoGame.prototype, {
       R = s.radius;
     for (const e of this.enemies) {
       if (!this.canHit(null, e) || Math.hypot(e.x - x, e.y - y) > R) continue;
-      const hit = this.damageEnemy(e, s.dmg, 'ice', { direct: true });
+      const hit = this.damageEnemy(e, s.dmg, 'ice', { direct: true, cast: 'nova' });
       if (hit.reaction !== 'melt') this.applySlow(e, null, s.slow, s.slowMs);
-      if (s.freezeMs) this.stunEnemy(e, s.freezeMs);
+      if (s.freezeMs) {
+        this.stunEnemy(e, s.freezeMs, true);
+        this.giftDid('longNight');
+      }
     }
     this.events.emit('td:ability', { kind: 'nova', phase: 'impact', x, y, radius: R });
     this.addShock(p.sx, p.sy, 0x9fe3ff, Math.round(R * TW * 0.5), 480);
@@ -207,15 +211,17 @@ Object.assign(IsoGame.prototype, {
       this.defer(700 * i, () => {
         if (this.over) return;
         const e = this.thickest(x, y, 3) || { x, y }; // it follows the crowd the first one has moved
-        this.meteorFall(e.x, e.y, s.radius);
+        this.meteorFall(e.x, e.y, s.radius, 'twinStars');
       });
     }
   },
-  meteorFall(x, y, radius) {
+  // gift: whose doing this one is, for the tally of the gifts.
+  meteorFall(x, y, radius, gift = null) {
     const p = proj(x, y);
     this.events.emit('td:ability', { kind: 'meteor', phase: 'cast', x, y, radius, fallMs: 550 });
+    this.awaitAnswer('meteor', x, y, radius, 550); // bosses.js
     this.addShock(p.sx, p.sy, 0xff5a4a, 40, 550); // the warning ring, for the length of the fall
-    this.defer(550, () => this.meteorImpact(x, y)); // game time, so a pause holds the meteor in the air
+    this.defer(550, () => (gift ? this.asGift(gift, () => this.meteorImpact(x, y)) : this.meteorImpact(x, y))); // game time, so a pause holds the meteor in the air
   },
   meteorImpact(x, y) {
     if (this.over) return;
@@ -224,7 +230,7 @@ Object.assign(IsoGame.prototype, {
       R = s.radius;
     for (const e of this.enemies.slice()) {
       if (!this.canHit(null, e) || Math.hypot(e.x - x, e.y - y) > R) continue;
-      this.damageEnemy(e, s.dmg, 'fire', { direct: true });
+      this.damageEnemy(e, s.dmg, 'fire', { direct: true, cast: 'meteor' });
       this.applyBurn(e, s.burnDps, s.burnMs, false);
     }
     this.events.emit('td:ability', { kind: 'meteor', phase: 'impact', x, y, radius: R });
@@ -248,9 +254,10 @@ Object.assign(IsoGame.prototype, {
       p = proj(x, y);
     for (const e of this.enemies) {
       if (!this.onRoad(e) || Math.hypot(e.x - x, e.y - y) > s.radius) continue;
-      this.damageEnemy(e, s.dmg, 'nature', { direct: true });
+      this.damageEnemy(e, s.dmg, 'nature', { direct: true, cast: 'bloom' });
       this.rootEnemy(e, s.rootMs);
-      if (s.poison) this.applyPoison(e, s.poison, 3 + 0.5 * Math.max(1, this.wave), 5000);
+      if (s.poison)
+        this.asGift('wildGarden', () => this.applyPoison(e, s.poison, 3 + 0.5 * Math.max(1, this.wave), 5000));
     }
     this.events.emit('td:ability', { kind: 'bloom', phase: 'impact', x, y, radius: s.radius, ms: s.rootMs });
     this.addShock(p.sx, p.sy, 0x8fd06a, Math.round(s.radius * TW * 0.5), 520);
@@ -271,9 +278,11 @@ Object.assign(IsoGame.prototype, {
       t.cool = Math.min(t.cool, ((t.c + t.r) % 5) * 50);
     }
     this.shineDawn(this.abilitySpec('dawn').ms);
+    this.answerAll('dawn'); // bosses.js
     Sfx.play('upgrade');
   },
   shineDawn(ms) {
+    this.dawnMore = 0;
     this.dawnUntil = Math.max(this.dawnUntil, this.gameTime + ms);
     this.revealFoes?.(ms); // foes.js
     this.events.emit('td:ability', { kind: 'dawn', phase: 'impact', x: MAP_C / 2, y: MAP_R / 2, radius: 0, ms });
@@ -283,8 +292,12 @@ Object.assign(IsoGame.prototype, {
   // How fast every tower's clock runs right now: Dawnlight, and boons that depend on the moment.
   fireRate() {
     let k = this.dawnUntil > this.gameTime ? 1.5 : 1;
-    if (this.mods.lastStand && this.lives <= 8) k *= 1 + this.mods.lastStand;
+    if (this.mods.lastStand) k *= this.lastStandRate();
     return k;
+  },
+  // Last Stand: faster for every life lost, up to a limit.
+  lastStandRate() {
+    return 1 + Math.min(GIFT.stand.max, this.mods.lastStand * Math.max(0, (this.maxLives || 20) - this.lives));
   },
 
   // The foe within R of (x, y) with the most others around it, or null.

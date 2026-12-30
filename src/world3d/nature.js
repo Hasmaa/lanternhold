@@ -2191,7 +2191,7 @@
       return b; }
     // Size of a plant while a season turns; uSide: its set, see w3swap (terrain.js).
     float natSweep(vec2 w) { return w3swap(w, uSide); }
-    float natSnow(vec2 w) { return mix(uTurnSnow.x, uTurnSnow.y, w3turnG(w)); }
+    float natSnow(vec2 w) { return mix(uTurnSnow.x, uTurnSnow.y, w3turnG(w)) * (1. - w3thaw(w)); }
     float natFrost(vec2 w) { return mix(uFrostT.x, uFrostT.y, w3turnG(w)); }
     // Seconds since this pine dropped its snow (99 = not lately).
     float natDump(vec2 w) { for (int i = 0; i < 8; i++) if (distance(uDump[i].xy, w) < 3.) return uDump[i].z; return 99.; }
@@ -2423,9 +2423,9 @@
       snow: 0,
       wind: 1.7,
       uniforms: UNI,
-      vertPars: `${NAT()} attribute vec4 aN; uniform vec3 ${GRASS.flatMap((k) => [k + '_0', k + '_1']).join(', ')}; uniform vec2 uGAmtT, uGLenT; varying vec3 vG; varying float vGt, vGs;`,
+      vertPars: `${NAT()} attribute vec4 aN; attribute float aR; uniform vec3 ${GRASS.flatMap((k) => [k + '_0', k + '_1']).join(', ')}; uniform vec2 uGAmtT, uGLenT; varying vec3 vG; varying float vGt, vGs;`,
       vert: `{ vec2 o = instanceMatrix[3].xz; float sk = w3turnG(o), uGAmt = mix(uGAmtT.x, uGAmtT.y, sk), uGLen = mix(uGLenT.x, uGLenT.y, sk), uFrost = mix(uFrostT.x, uFrostT.y, sk); vec3 ${GRASS.map((k) => `${k} = mix(${k}_0, ${k}_1, sk)`).join(', ')};
-        vec4 mk = natMask(o); float rr = w3hash(floor(o * 9.));
+        vec4 mk = natMask(o); float rr = aR;
         float own = smoothstep(.1, .9, texture2D(uTidy, natUv(o + (fract(vec2(rr * 7.3, rr * 13.7)) - .5) * 15.)).r);          // every tuft decides for itself: a feathered border
         bool wild = uv.y > 1.5; float shade = fract(uv.y), field = aN.z, keep = step(rr, uGAmt) * (1. - smoothstep(.12, .5, mk.a));
         float len = uGLen * mix(.98 + .5 * field, .8, own) * (1. - .55 * smoothstep(.0, .3, mk.r)) * (wild ? mix(1., .5, own) : 1.);
@@ -2436,7 +2436,7 @@
         vG = mix(deep, vG * (1. + .035 * smoothstep(-.25, .25, sin(o.x * ${(6.2832 / U).toFixed(5)})) * hgt), own);           // a lawn with faint stripes of the mower
         float gust = 0.; vec2 w = natBend(o, gust) * 3.6 * keep * max(transformed.y, 0.); transformed += transpose(mat3(instanceMatrix)) * vec3(w.x, -.25 * length(w), w.y) / max(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), 1e-4);
         vG = mix(vG, mix(vG, uGTip2, .75) * 1.18, gust * hgt * mix(.62, .34, own) * (.4 + min(uWind * 2.4, .6)));   // the pale back of the blades runs with the gust
-        vGt = hgt; vGs = mix(uTurnSnow.x, uTurnSnow.y, sk); if (uTurn < 2.) { float q = w3turn(o); vG *= 1. + .5 * hgt * smoothstep(0., .3, q) * smoothstep(.8, .3, q); } }`, // lit along the front
+        vGt = hgt; vGs = mix(uTurnSnow.x, uTurnSnow.y, sk); if (vGs > .01) { float th = w3thaw(o); vG = mix(vG, mix(vec3(.11, .27, .05), vec3(.42, .64, .14), hgt) * (.85 + .3 * rr), th * vGs); vGs *= 1. - th; } if (uHearth.w > .01) vG += vec3(.10, .75, .32) * w3root(o) * (1. - .75 * own) * (.3 + hgt); if (uTurn < 2.) { float q = w3turn(o); vG *= 1. + .5 * hgt * smoothstep(0., .3, q) * smoothstep(.8, .3, q); } }`, // lit along the front
       fragPars: 'varying vec3 vG; varying float vGt, vGs;',
       frag: 'diffuseColor.rgb = mix(vG, vec3(.84, .9, 1.), vGs * smoothstep(.25, .95, vGt) * .8);',
     });
@@ -2825,6 +2825,7 @@
           if (!best || s > best.s) best = { s, c, r, dx, dy, lc, lr, far };
         });
       }
+    for (const k of GROUNDS.keys()) P.taken.add(k); // special ground stays bare (grounds.js)
     if (best && !hot()) {
       const x = best.c + 0.5 - best.dx * 0.42,
         y = best.r + 0.5 - best.dy * 0.42;
@@ -3519,7 +3520,7 @@
       for (let c = 0; c < W.COLS; c++) {
         // loose stones: a few beside the road, more at the foot of the rocks
         const key = c + ',' + r;
-        if (BLOCKS[key] || RUINS.has(key) || isPath(game, c, r)) continue;
+        if (BLOCKS[key] || RUINS.has(key) || GROUNDS.has(key) || isPath(game, c, r)) continue;
         const by2 = NB8.some(
             ([dx, dy]) => BLOCKS[c + dx + ',' + (r + dy)] === 'rock' || RUINS.has(c + dx + ',' + (r + dy)),
           ),
@@ -3554,6 +3555,15 @@
     for (const k in attrs) n.setAttribute(k, attrs[k]);
     return n;
   };
+  // w3hash (core.js) of the ninths of a world unit a tuft stands in, worked out as the graphics chip does: in single floats.
+  const F32 = Math.fround,
+    fract = (v) => F32(v - Math.floor(v));
+  function tuftHash(x, y) {
+    const a = fract(F32(Math.floor(F32(F32(x) * 9)) * F32(0.1031))),
+      b = fract(F32(Math.floor(F32(F32(y) * 9)) * F32(0.1031))),
+      d = F32(F32(F32(a * F32(b + F32(33.33))) + F32(b * F32(a + F32(33.33)))) + F32(a * F32(a + F32(33.33))));
+    return fract(F32(F32(F32(a + d) + F32(b + d)) * F32(a + d)));
+  }
   function* buildGrass() {
     const g = groups.grass,
       step = 0.06,
@@ -3586,7 +3596,7 @@
         const tall = W.hash2(i + 11, j * 3.1) < 0.008 + 0.2 * p + 0.1 * edge,
           id = (cy * 16 + cx) * 4 + (tall ? 3 : (cx + cy * 2 + (a > 0.5 ? 1 : 0)) % 3);
         let l = cells.get(id);
-        if (!l) cells.set(id, (l = { cx, cy, kind: id % 4, M: [], N: [] }));
+        if (!l) cells.set(id, (l = { cx, cy, kind: id % 4, M: [], N: [], R: [] }));
         const lift = (W.noise(px * 0.8 + 3, py * 0.8 + 9) - 0.5) * 1.6,
           s = 0.72 + 0.3 * k + 0.22 * b; // the shader adds the lift on wild land
         d.position.set(px * U, W.heightAt(px, py) - lift * (1 - W.maskAt('owned', px, py)) - 0.35, py * U);
@@ -3594,6 +3604,7 @@
         d.scale.set(s * 1.08, s * (0.72 + 0.5 * k), s * 1.08);
         d.updateMatrix();
         l.M.push(...d.matrix.elements);
+        l.R.push(tuftHash(px * U, py * U));
         let f = 0,
           amp = 0.5,
           qx = px * 0.7 + 4,
@@ -3612,22 +3623,48 @@
         );
       }
     for (const l of cells.values()) {
-      const n = l.M.length / 16,
-        m = new T.InstancedBufferAttribute(new Float32Array(l.M), 16),
-        aN = new T.InstancedBufferAttribute(new Float32Array(l.N), 4);
+      // aR: how early in the thinning of a season a tuft goes. They lie in that order, in 64 steps; upTo[i]: how many tufts
+      // the first i steps hold. See thinGrass.
+      const n = l.R.length,
+        upTo = new Uint32Array(66),
+        to = new Uint32Array(n);
+      for (const r of l.R) upTo[((r * 64) | 0) + 2]++;
+      for (let i = 2; i < 66; i++) upTo[i] += upTo[i - 1];
+      for (let i = 0; i < n; i++) to[i] = upTo[((l.R[i] * 64) | 0) + 1]++;
+      const sorted = (a, k) => {
+          const o = new Float32Array(n * k);
+          for (let i = 0; i < n; i++) for (let c = 0, q = to[i] * k; c < k; c++) o[q + c] = a[i * k + c];
+          return new T.InstancedBufferAttribute(o, k);
+        },
+        m = sorted(l.M, 16),
+        aN = sorted(l.N, 4),
+        aR = sorted(l.R, 1);
       total += n;
       const at = new T.Vector3((l.cx * CHUNK - 1 + CHUNK / 2) * U, 0, (l.cy * CHUNK - 1 + CHUNK / 2) * U),
         pair = [GEO.tuftFar[l.kind], GEO.tuft[l.kind]].map((geo) => {
-          const im = new T.InstancedMesh(attach(geo, { aN }), MATS.grass, n);
+          const im = new T.InstancedMesh(attach(geo, { aN, aR }), MATS.grass, n);
           im.instanceMatrix = m;
           im.boundingSphere = new T.Sphere(at, CHUNK * U * 0.72 + 16);
           im.receiveShadow = true;
           g.add(im);
           return im;
         });
+      pair.upTo = upTo;
       chunks.push(pair);
     }
     W.stats.grass = total;
+  }
+  // A season with less grass (winter keeps 4 of 10 tufts) draws only what stands, not the rest at size zero.
+  function thinGrass() {
+    const a = UNI.uGAmtT.value,
+      f = UNI.uTurn.value,
+      most = f > 2 ? a.y : f < -0.5 ? a.x : Math.max(a.x, a.y),
+      steps = Math.min(64, Math.floor(most * 64) + 1);
+    for (const pair of chunks)
+      if (pair.steps !== steps) {
+        pair.steps = steps;
+        for (const im of pair) im.count = pair.upTo[steps];
+      }
   }
   // The grass of a season, before (0) or behind (1) the front.
   function tintGrass(i, s, biome = W.biome) {
@@ -3644,10 +3681,10 @@
     }
     const p = SEASON_PAL[s],
       set = {
-        uGA: s === 3 ? 0xa3b04e : p.grassA,
-        uGB: s === 3 ? 0x8aa048 : p.grassB, // as in terrain.js
-        uGTip: [0xdcecec, 0xb6e86a, 0xa8da5e, 0xb8c45a][s],
-        uGTip2: [0xc8d6d4, 0xd6f084, 0xcce070, 0xccae56][s],
+        uGA: s === 3 ? 0x94ae5c : p.grassA,
+        uGB: s === 3 ? 0x7e9c50 : p.grassB, // as in terrain.js
+        uGTip: [0xdcecec, 0xb6e86a, 0xa8da5e, 0xb4cc64][s],
+        uGTip2: [0xc8d6d4, 0xd6f084, 0xcce070, 0xdcc468][s],
         uGSeed: [0xd8c8a8, 0xd0dc90, 0xd6cc84, 0xc8a468][s],
       };
     for (const k in set) UNI[k + '_' + i].value.set(set[k]);
@@ -4631,6 +4668,152 @@
     game.events.once('shutdown', unsubscribe);
   }
 
+  // ---------- a click on the diorama ----------
+  // The ground answers a landing (feel.js) or a click: grass and trees sway, animals near it look up and run.
+  W3.rustle = (x, y, power) => {
+    if (W && root) shock(x * U, y * U, power);
+  };
+  // What each set piece throws up when it is clicked: [colours, how many, up, spread, size, gravity], and its name for the sound.
+  const POPS = {
+    snowman: [[0xffffff, 0xb8d0f4], 30, 74, 34, 0.9, 110],
+    leaves: [[0xe8602a, 0xf5a02c, 0xd8402c, 0xc8b450], 44, 92, 44, 1, 46],
+    picnic: [[0xf4e0b0, 0xe85a48, 0xffffff], 14, 70, 26, 0.6, 120],
+    hives: [[0xffc428, 0x3a2a18, 0xffd860], 26, 46, 40, 0.5, -6],
+    well: [[0x9adcf4, 0xffffff, 0x5ab4e0], 30, 118, 20, 0.6, 170],
+    scarecrow: [[0xe8c468, 0xd8b058], 20, 64, 34, 0.7, 60],
+    haycart: [[0xe8c468, 0xf0d480], 30, 72, 40, 0.8, 60],
+    camp: [[0xff9a30, 0xffd060, 0xff6a20], 26, 96, 22, 0.5, 8],
+    forge: [[0xff9a30, 0xffd060, 0xff6a20], 26, 96, 22, 0.5, 8],
+  };
+  const wobbles = []; // { o, i, m: its matrix at rest, x, y, z, t }
+  function wobble(q) {
+    if (wobbles.some((w) => w.q === q)) return;
+    for (const group of [groups.scenes, cur && cur.litter])
+      for (const o of (group && group.children) || []) {
+        if (!o.isInstancedMesh || o.count > 4) continue;
+        for (let i = 0; i < o.count; i++) {
+          const m = new T.Matrix4();
+          o.getMatrixAt(i, m);
+          const e = m.elements;
+          if (Math.abs(e[12] / U - q.x) > 0.03 || Math.abs(e[14] / U - q.y) > 0.03) continue;
+          wobbles.push({ q, o, i, m, x: e[12], y: e[13], z: e[14], t: 0 });
+        }
+      }
+  }
+  function stepWobbles(dt) {
+    for (let n = wobbles.length - 1; n >= 0; n--) {
+      const w = wobbles[n],
+        m = dummy.matrix;
+      w.t += dt;
+      const on = w.t < 0.8 && w.o.parent,
+        s = on ? 0.42 * Math.exp(-5 * w.t) * Math.sin(19 * w.t) : 0;
+      m.makeScale(1 + s * 0.45, 1 - s, 1 + s * 0.45);
+      m.setPosition(w.x - w.x * (1 + s * 0.45), w.y * s, w.z - w.z * (1 + s * 0.45));
+      m.multiply(w.m);
+      if (w.o.parent) {
+        w.o.setMatrixAt(w.i, m);
+        w.o.instanceMatrix.needsUpdate = true;
+      }
+      if (!on) wobbles.splice(n, 1);
+    }
+  }
+  // A click at a map point (world px): the thing nearest to it answers, and its name comes back for the sound.
+  W3.poke = (sx, sy) => {
+    if (!W || !plan || !plan.scenes) return '';
+    const g = unproj(sx, sy),
+      over = (x, y, wide, tall) => {
+        const p = proj(x, y),
+          dy = p.sy - sy;
+        return Math.abs(p.sx - sx) < wide && dy > -10 && dy < tall
+          ? Math.abs(p.sx - sx) + Math.abs(dy - tall * 0.35)
+          : 99;
+      };
+    let beast = null,
+      near = 30;
+    for (const a of herd) {
+      const d = over(a.x, a.y, 13, 24);
+      if (d < near) {
+        near = d;
+        beast = a;
+      }
+    }
+    if (beast) {
+      // a jump on the spot, and off it goes
+      beast.st = 'alert';
+      beast.t = 0.12;
+      beast.from = { x: g.x, y: g.y };
+      beast.air = 9;
+      return beast.k.body ? (beast.kind === 'heron' ? 'bird' : 'beast') : beast.kind === 'bird' ? 'bird' : 'duck';
+    }
+    let piece = null;
+    near = 40;
+    for (const q of plan.scenes) {
+      const d = over(q.x, q.y, 20, 30);
+      if (d < near) {
+        near = d;
+        piece = q;
+      }
+    }
+    if (piece) {
+      const kind = piece.kind === 'spot' ? ['snowman', 'picnic', 'picnic', 'leaves'][W.season] : piece.kind,
+        [colors, n, up, wide, size, grav] = POPS[kind] || [PETALS[W.season], 10, 50, 26, 0.6, 80],
+        y0 = W.heightAt(piece.x, piece.y) + 9;
+      wobble(piece);
+      for (let i = 0; i < n; i++) {
+        const a = RND(0, 6.283),
+          v = RND(0.2, 1) * wide;
+        bit(
+          piece.x * U + Math.cos(a) * 4,
+          y0 + RND(0, 8),
+          piece.y * U + Math.sin(a) * 4,
+          Math.cos(a) * v,
+          up * RND(0.5, 1),
+          Math.sin(a) * v,
+          pick(colors, Math.random()),
+          size * RND(1.4, 2.6),
+          RND(0.8, 1.6),
+          grav,
+          1.2,
+        );
+      }
+      shock(piece.x * U, piece.y * U, 0.35);
+      return kind;
+    }
+    const tile = BLOCKS[Math.floor(g.x) + ',' + Math.floor(g.y)];
+    if (tile === 'water') {
+      for (let i = 0; i < 2; i++) mark(1, g.x * U, g.y * U, WATER_Y + 0.4, 0, 8 + i * 5, 8 + i * 5, 0.8, 1.6 + i * 0.6);
+      scares.push({ x: g.x, y: g.y, r: 1.4, t: 0.4 });
+      return UNI.uFrost.value > 0.5 ? 'ice' : 'water';
+    }
+    // The crown of a tree covers the tiles behind it: look down the screen for its trunk.
+    for (let k = 0; k < 3; k++) {
+      const q = unproj(sx, sy + k * 14),
+        id = Math.floor(q.x) + ',' + Math.floor(q.y);
+      if (BLOCKS[id] !== 'forest') continue;
+      const x = (Math.floor(q.x) + 0.5) * U,
+        z = (Math.floor(q.y) + 0.5) * U;
+      shock(x, z, 0.75); // in winter this shakes the snow off the pines
+      if (W.season)
+        for (let i = 0; i < 22; i++)
+          bit(
+            x + RND(-14, 14),
+            RND(18, 40),
+            z + RND(-14, 14),
+            RND(-14, 14),
+            RND(-4, 16),
+            RND(-14, 14),
+            pick(PETALS[W.season], Math.random()),
+            RND(0.9, 1.8),
+            RND(1.4, 2.6),
+            26,
+            1.6,
+          );
+      return 'tree';
+    }
+    if (inMap(Math.floor(g.x), Math.floor(g.y))) shock(g.x * U, g.y * U, 0.3);
+    return '';
+  };
+
   // ---------- owned land ----------
   // Bought ground is levelled (see W.heightAt), so what stands on it settles. Every group knows its instances by tile.
   const stand = {};
@@ -4933,7 +5116,7 @@
         tintGrass(0, turn.from, turn.bFrom);
         tintGrass(1, turn.to, turn.bTo);
       }
-      finish(next, turn.from === turn.to ? 14 : 4); // another map: the old plants should not wait long on the new land
+      finish(next, turn.unseen || turn.from === turn.to ? 14 : 4); // another map: the old plants should not wait long on the new land
       if (next.done) {
         turn.hold = false;
         if (!next.fly) {
@@ -5037,6 +5220,7 @@
         }
       fit(groups.rocks, zoomed);
       fit(groups.scenes, zoomed);
+      thinGrass();
       for (const [far, close] of chunks) {
         far.visible = !zoomed;
         close.visible = zoomed;
@@ -5060,6 +5244,7 @@
       }
       if (gt) {
         stepPools(gt);
+        if (wobbles.length) stepWobbles(gt);
         stepAnimals(gt, time);
       }
       const b = plan.boatMesh;

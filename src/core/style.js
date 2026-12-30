@@ -22,8 +22,8 @@ globalThis.STYLE = Object.freeze({
   cdl: {
     winter: { slope: [0.97, 1.0, 1.05], offset: [0, 0.004, 0.018], power: 1.02, sat: 0.88 },
     spring: { slope: [1.02, 1.02, 0.98], offset: [0, 0, 0], power: 1.0, sat: 1.04 },
-    summer: { slope: [1.06, 1.0, 0.92], offset: [0, 0, 0], power: 0.98, sat: 1.06 },
-    autumn: { slope: [1.08, 0.98, 0.88], offset: [0.01, 0, 0], power: 1.0, sat: 1.02 },
+    summer: { slope: [1.04, 1.0, 0.94], offset: [0, 0, 0], power: 0.98, sat: 1.06 },
+    autumn: { slope: [1.03, 1.0, 0.95], offset: [0, 0, 0.012], power: 1.0, sat: 1.02 },
   },
   weatherGrade: {
     fog: { sat: 0.85, contrast: 0.9 },

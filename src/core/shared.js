@@ -12,11 +12,53 @@ const MAP_C = 22,
 const OFF_C = 4,
   OFF_R = 3; // where the starting 14x10 region sits inside the map
 let TOTAL_WAVES = 12; // set from Run.waves in create() (setupRun, src/rules/waves.js); Infinity in endless
-let LH = 640; // logical height: 640, more in a window taller than it is wide
+let LH = 640; // logical height: 640, more in a window taller than it is wide, 480 on a phone on its side
 let PANEL_Y = 572; // bottom panel starts here
 const lowY = (y) => y + LH - 640; // a place measured in the 640 layout that keeps its distance to the bottom edge
 const midY = (y) => y + Math.round((LH - 640) / 2); // the same for things that stay in the middle
-const HUD_H = 56; // top bar height (8 px grid); the map is drawn under it
+let HUD_H = 56; // top bar height (8 px grid); the map is drawn under it. Two rows of buttons on an upright phone
+let UPRIGHT = false; // a phone held upright: a narrow layout of its own, with parts a finger can hit (see computeLayout)
+// A window taller than wide: the normal view shows the roads from gate to keep, as large as the width allows.
+const fitsRoad = () => UPRIGHT || LH > LW;
+// What a hand does on this screen: texts say click, a finger taps.
+const byFinger = () =>
+  UPRIGHT || (typeof matchMedia === 'function' && !!matchMedia('(hover: none) and (pointer: coarse)').matches);
+// No keys to name: a finger's screen, until a key is pressed (an iPad with a keyboard).
+let keysSeen = false;
+const noKeys = () => UPRIGHT || (byFinger() && !keysSeen);
+// A finger hits a place for sure when it is 44 points of the screen wide and high: that many logical px, or 0 for a mouse.
+const FINGER = 44;
+const fingerPx = () =>
+  byFinger() ? Math.ceil((2 * FINGER) / Math.min(window.innerWidth / LW, window.innerHeight / LH)) / 2 : 0;
+// The place that takes the press of a control at (x, y): as large as its picture, and larger where a finger needs it. room: how
+// far it may reach over the picture on the left, top, right and bottom, so that two of them never overlap.
+function fingerBox(x, y, w, h, room = [0, 0, 0, 0]) {
+  const F = fingerPx(),
+    more = (size, a, b) => {
+      const need = Math.max(0, F - size),
+        before = Math.min(a, Math.max(need / 2, need - b));
+      return [before, Math.min(b, need - before)];
+    },
+    [l, r] = more(w, room[0], room[2]),
+    [t, b] = more(h, room[1], room[3]);
+  return { x: x - l, y: y - t, w: w + l + r, h: h + t + b };
+}
+const handWords = (s) =>
+  !byFinger()
+    ? s
+    : s
+        .replace(/ \((right-)click cancels\)/i, '')
+        .replace(/\bClick/g, 'Tap')
+        .replace(/\bclick/g, 'tap');
+// Big numbers, written the same everywhere: 940, 4.3k, 13k, 1.2m.
+const shortNumber = (n) =>
+  n >= 999500
+    ? (n / 1e6).toFixed(1) + 'm'
+    : n >= 9950
+      ? Math.round(n / 1e3) + 'k'
+      : n >= 999.5
+        ? (n / 1e3).toFixed(1) + 'k'
+        : String(Math.round(n));
 // Visual tokens: warm dark glass, cream ink, gold accents (docs/DESIGN_BIBLE.md, UI tokens). Panels and icons are baked by UIK in ui.js.
 const UI = {
   panel: 0x17140e,
@@ -39,25 +81,61 @@ const UI = {
   accent: '#ffd34d',
 };
 const TOWER_ROLE = { archer: 'Single', cannon: 'Splash', frost: 'Slows', fire: 'Burns', lightning: 'Chains' };
-const FONT = 'Fredoka, sans-serif'; // loaded from Google Fonts in iso.html
+const FONT = 'Fredoka, sans-serif'; // vendor/fredoka, declared in iso.html
 let SIDE_X = 960; // right edge of the open map: nothing is docked there any more (post.js still asks)
 // Top bar slots. Status is left (12 to 262) with help after it; actions run right to left from the edge.
-function hudSlots() {
-  const settings = { x: LW - 12 - 40, w: 40 };
-  const pause = { x: settings.x - 6 - 40, w: 40 };
-  const auto = { x: pause.x - 6 - 40, w: 40 };
-  const speed = { x: auto.x - 6 - 48, w: 48 };
-  const start = { x: speed.x - 8 - 178, w: 178 };
-  return { help: { x: 270, w: 40 }, start, speed, auto, pause, settings };
+// dials: how many ability dials the run has; the wave button takes the room they leave on an upright phone.
+function hudSlots(dials = 4) {
+  if (UPRIGHT) {
+    // help, pause and settings; under them speed and auto-start. The wave button stands by the dials, under the thumb.
+    const w = 46,
+      x = (i) => LW - 8 - w - i * (w + 5),
+      D = dials ? 58 * dials + 10 + 6 : 0; // the dials' tray
+    return {
+      help: { x: x(2), w },
+      pause: { x: x(1), w },
+      settings: { x: x(0), w },
+      speed: { x: x(2), w: 71, y: 56 },
+      auto: { x: x(2) + 76, w: 72, y: 56 },
+      start: { x: 8, w: LW - 16 - D, y: LH - 154, h: 62 },
+      y: 5,
+      h: w,
+      room: [2.5, 2.5, 2.5, 2.5],
+    };
+  }
+  // On a phone on its side the buttons stand further apart: each has a place of 44 points for the finger, see fingerBox.
+  const F = fingerPx(),
+    far = F > 46,
+    w = far ? 46 : 40,
+    gap = far ? Math.max(6, F - w) : 6;
+  const settings = { x: LW - 12 - w, w };
+  const pause = { x: settings.x - gap - w, w };
+  const auto = { x: pause.x - gap - w, w };
+  const speed = { x: auto.x - gap - 48, w: 48 };
+  const start = { w: far && LW < 960 ? 152 : 178 };
+  start.x = speed.x - 8 - start.w;
+  return { help: { x: 270, w }, start, speed, auto, pause, settings, room: [gap / 2, 8, gap / 2, 10] };
 }
 
 function computeLayout() {
   if (typeof window === 'undefined') return;
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  UPRIGHT = aspect < 0.75 && window.innerWidth < 600;
+  HUD_H = UPRIGHT ? 108 : 56;
+  if (UPRIGHT) {
+    // One logical px is about one point here, so a button of 46 is as large as a fingertip.
+    LW = SIDE_X = 420;
+    LH = Math.min(1100, Math.round(LW / aspect));
+    PANEL_Y = LH - 154;
+    OX = Math.round(LW / 2 - 72);
+    return;
+  }
   // The logical width follows the window, so the board fills it with no letterbox bands (floor 800 keeps the HUD readable).
-  LW = Math.min(1600, Math.max(800, Math.round(640 * aspect)));
+  // A phone on its side gets a lower layout, so its texts and buttons are a third larger.
+  const high = aspect >= 1.25 && window.innerHeight < 480 ? 480 : 640;
+  LW = Math.min(1600, Math.max(800, Math.round(high * aspect)));
   // A tall window gets a taller layout: the bar goes to its bottom edge and windows stay in the middle.
-  LH = aspect > 0 && aspect < 1.25 ? Math.min(1800, Math.round(800 / aspect)) : 640;
+  LH = aspect > 0 && aspect < 1.25 ? Math.min(1800, Math.round(800 / aspect)) : high;
   PANEL_Y = LH - (LW < 1010 ? 84 : 68); // narrow windows stack picture, name and price in taller dock cards
   OX = Math.round(LW / 2 - 72);
   SIDE_X = LW;
@@ -70,7 +148,7 @@ const BRANCH_FILL = { R: 0x8a6428, A: 0x3a5f86, B: 0x96551f, C: 0x3f7340 }; // u
 const WEATHER = {
   clear: {
     name: 'Clear',
-    desc: 'no effect',
+    desc: 'No effect',
     dmg: {},
     rangeMul: 1,
     cooldownMul: 1,
@@ -80,7 +158,7 @@ const WEATHER = {
   },
   rain: {
     name: 'Rain',
-    desc: 'fire -35% damage, lightning +25%',
+    desc: 'Fire −35%, lightning +25%',
     dmg: { fire: 0.65, lightning: 1.25 },
     rangeMul: 1,
     cooldownMul: 1,
@@ -90,7 +168,7 @@ const WEATHER = {
   },
   fog: {
     name: 'Fog',
-    desc: 'all tower ranges -25%',
+    desc: 'Tower range −25%',
     dmg: {},
     rangeMul: 0.75,
     cooldownMul: 1,
@@ -99,8 +177,8 @@ const WEATHER = {
     kind: 'fog',
   },
   wind: {
-    name: 'Windy',
-    desc: 'physical -15% damage, enemies +15% speed',
+    name: 'Wind',
+    desc: 'Foes 15% faster, arrows and shells −15%',
     dmg: { phys: 0.85 },
     rangeMul: 1,
     cooldownMul: 1,
@@ -110,7 +188,7 @@ const WEATHER = {
   },
   storm: {
     name: 'Storm',
-    desc: 'lightning +40%, all towers fire 10% slower',
+    desc: 'Lightning +40%, all towers 10% slower',
     dmg: { lightning: 1.4 },
     rangeMul: 1,
     cooldownMul: 1.1,
@@ -120,7 +198,7 @@ const WEATHER = {
   },
   snow: {
     name: 'Snow',
-    desc: 'slows last 40% longer, enemies -10% speed',
+    desc: 'Slows last 40% longer, foes 10% slower',
     dmg: {},
     rangeMul: 1,
     cooldownMul: 1,
@@ -130,7 +208,7 @@ const WEATHER = {
   },
   heat: {
     name: 'Heatwave',
-    desc: 'fire +30% damage, enemies +10% speed',
+    desc: 'Fire +30%, foes 10% faster',
     dmg: { fire: 1.3 },
     rangeMul: 1,
     cooldownMul: 1,
@@ -177,6 +255,7 @@ function weatherForWave(w) {
 // rock, forest and three ruins scattered around it. ?seed=N in the URL reproduces a map; tests use a fixed seed.
 let BLOCKS = {};
 let RUINS = new Map(); // 'c,r' -> kind, see src/rules/ruins.js
+let GROUNDS = new Map(); // 'c,r' -> kind, see src/rules/grounds.js
 
 function makeRng(seed) {
   let a = seed >>> 0;
@@ -482,10 +561,10 @@ const IMPACT_MS = 160; // a tower shot's flight time: impact effects wait for th
 const DEATH_MS = 260;
 const TARGET_LABEL = { first: 'First', strong: 'Strongest', weak: 'Weakest', close: 'Nearest' };
 const TARGET_TIP = {
-  first: 'Targets the enemy nearest the exit',
-  strong: 'Targets the strongest enemy in range (most HP left)',
-  weak: 'Targets the weakest enemy in range (finish them off)',
-  close: 'Targets the enemy nearest this tower',
+  first: 'Shoots the foe closest to your keep',
+  strong: 'Shoots the foe with the most health left',
+  weak: 'Shoots the foe with the least health left',
+  close: 'Shoots the foe closest to this tower',
 };
 const SHOT_SFX = { archer: 'shot', cannon: 'shell', frost: 'frost', fire: 'fire', lightning: 'zap' };
 

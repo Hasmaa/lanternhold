@@ -1315,12 +1315,13 @@
 
   // ---------- shaders ----------
   // iA: walk phase, seed, flash, dissolve. iB: flash colour, frost. iC: burn, hurt, roar, cheer. iD: limp, lean, look, crouch.
-  // iE: poison (+ 2 for a volatile foe), veil + 2 x how much of the silhouette shows (0..63), strike pose, phase of a boss 0..3 (on others: 1 for a champion).
+  // iE: poison (+ 2 for a volatile foe), veil + 2 x how much of the silhouette shows (0..63) + 128 x how crowded it stands (0..15)
+  // + 2048 for a foe worth aiming at, strike pose, phase of a boss 0..3 (on others: 1 for a champion).
   // uJ per joint: pivot + phase offset | swing + lift | idle rate, soft, parent, look | roar pose + leg side | cheer pose, champion's
   // own | strike pose | size by phase.
   const RIG_PARS = `
     attribute float aJoint; attribute vec4 iA, iB, iC, iD, iE;
-    uniform vec4 uBody, uJ[${JN * JV}]; uniform vec3 uGait; uniform vec4 uStep; uniform float uToe; varying vec3 vRest; varying vec4 vA, vB, vC, vE; float rigS = 1.;
+    uniform vec4 uBody, uJ[${JN * JV}]; uniform vec3 uGait; uniform vec4 uStep; uniform float uToe; varying vec3 vRest; varying vec4 vA, vB, vC, vE; varying vec2 vPack; float rigS = 1.;
     float by4(vec4 v, float p) { return p < 1. ? mix(v.x, v.y, p) : p < 2. ? mix(v.y, v.z, p - 1.) : mix(v.z, v.w, p - 2.); }
     mat3 rot3(vec3 a) { vec3 c = cos(a), q = sin(a);
       return mat3(c.z, q.z, 0., -q.z, c.z, 0., 0., 0., 1.) * mat3(1., 0., 0., 0., c.x, q.x, 0., -q.x, c.x) * mat3(c.y, 0., -q.y, 0., 1., 0., q.y, 0., c.y); }
@@ -1364,10 +1365,11 @@
       p.x += up * (iD.y + uGait.z * (c * c - .4)); p.z -= w * p.y * uBody.y * cos(walk - .25) * (1. + iD.x); // the weight goes over the foot that stands
     }
     void rig(inout vec3 p, inout vec3 n) { rigAt(p, n, iA.x); }`;
-  const RIG_VAR = 'vRest = position; vA = iA; vB = iB; vC = iC; vE = vec4(iE.x, mod(iE.y, 2.), iE.zw);';
+  const RIG_VAR =
+    'vRest = position; vA = iA; vB = iB; vC = iC; vE = vec4(iE.x, mod(iE.y, 2.), iE.zw); { float q = floor(iE.y / 128.); vPack = vec2(mod(q, 16.) / 15., floor(q / 16.)); }';
   // Death: burned away by noise, with a hot edge.
   const DISSOLVE = `
-    varying vec3 vRest; varying vec4 vA, vB, vC, vE;
+    varying vec3 vRest; varying vec4 vA, vB, vC, vE; varying vec2 vPack; // vPack: how crowded it stands, and 1 for a foe worth aiming at
     float grid() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(uTime * 120.), 64.), vec2(.06711056, .00583715)))); } // see-through things leave out pixels; the temporal pass blends them
     float rn(vec3 p) { return w3noise(p.xy + p.z * .73) * .5 + w3noise(p.zy * 1.1 + p.x * .61 + 7.) * .5; }
     float gone() { return rn(vRest * .34 + vA.y * 9.) * .62 + rn(vRest * .9) * .3 - vA.w * 1.05 + .04; }
@@ -1399,6 +1401,7 @@
         uCoreBy: spec.uCoreBy,
         ...rigUniforms(spec),
         uMark: W.fig.mark,
+        uBig: { value: spec.boss ? 1 : 0 },
         uH: { value: spec.h },
         uEmber: { value: spec.ember || 0 },
         uSun: { value: W.sunDir },
@@ -1408,13 +1411,18 @@
       vertPars: RIG_PARS,
       vertNormal: 'vec3 rp = position; rig(rp, objectNormal);',
       vert: `transformed = rp; ${RIG_VAR}`,
-      fragPars: `${DISSOLVE} uniform float uH, uEmber; uniform vec3 uSun, uCoreCol, uVeinCol; uniform vec4 uCore, uCoreBy, uVein; const vec3 V = vec3(.6124, .5, .6124); float eg = 1., veins = 0., ice = 0., grain = 0., sick = 0., vola = 0., veinK = 0.; vec3 glint = vec3(0.);`,
+      fragPars: `${DISSOLVE} uniform float uH, uEmber, uBig; uniform vec3 uSun, uCoreCol, uVeinCol; uniform vec4 uCore, uCoreBy, uVein; const vec3 V = vec3(.6124, .5, .6124); float eg = 1., veins = 0., ice = 0., grain = 0., sick = 0., vola = 0., veinK = 0.; vec3 glint = vec3(0.);`,
       frag: `
         { float w = vSurf.w, nv = clamp(dot(normalize(vW3N), V), 0., 1.), o = 1. - vE.y * (.9 - .55 * pow(1. - nv, 1.6)); if (abs(w - .5) < .1) o *= mix(1., .62, smoothstep(.1, .75, nv)); if (o < .995 && grid() > o) discard; }
         eg = vA.w > 0. ? gone() : 1.; if (eg < 0.) discard; if (vA.w > 0.) diffuseColor.rgb *= mix(.12, 1., smoothstep(.05, .4, eg));
         float hy = vRest.y / uH, cloth = step(.78, vSurf.x) * step(vSurf.y, .01), skin = step(vSurf.y, .01) * (1. - cloth);
-        diffuseColor.rgb *= mix(vec3(.5, .43, .66), vec3(1.1), smoothstep(-.05, .55, hy)); // darker and cooler towards the ground
+        // In a pack each foe is dark at the feet and light at the head, so the one in front stands out from the one behind it, and
+        // what burns, freezes or sickens it stays low (own: 1 where the body keeps its own look).
+        float own = mix(vPack.x * smoothstep(.16, .5, hy), smoothstep(.06, .26, hy), uBig); // a boss always keeps his, all but the feet
+        diffuseColor.rgb *= mix(vec3(.5, .43, .66) * (1. - .5 * vPack.x), vec3(1.1 + .12 * vPack.x), smoothstep(-.05, .55 + .2 * vPack.x, hy)); // darker and cooler towards the ground
         diffuseColor.rgb *= 1. + (vA.y - .5) * vec3(.34, .26, -.14);
+        diffuseColor.rgb *= 1. + (vA.y - .5) * .9 * vPack.x; // neighbours in a pack are lighter and darker, so they can be told apart
+        diffuseColor.rgb *= 1. + step(uH, 20.) * vPack.x * (fract(vA.y * 7.3) - .5) * vec3(.9, .1, 1.1); // and among the small ones some are yellower, some bluer
         // Surfaces: woven cloth with worn folds, mottled skin, brushed and nicked metal.
         vec3 q = vRest * (36. / uH + .35);
         grain = w3noise(vec2(q.y * 3.2, (q.x + q.z) * .5)) * .5 + w3noise(vec2(q.y * .5, (q.x - q.z) * 3.2)) * .5;
@@ -1432,8 +1440,8 @@
           float neb = rn(vRest * .06 + vec3(0., uTime * .03, 0.)); diffuseColor.rgb *= .7 + .9 * neb; glint = vec3(.09, .06, .3) * smoothstep(.45, .75, neb) + vec3(.9, 1.05, 1.6) * st * (.6 + h); }
         vola = step(1.5, vE.x); float pz = vE.x - 2. * vola;
         if (pz > .01) { // poison: the skin sickens and green veins crawl over it
-          float g = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .75, .16) * (g * 1.2 + .06), pz * .42 * (1. - vSurf.y));
-          sick = pz * smoothstep(.034, .004, abs(rn(q * .3 + vec3(0., -uTime * .12, 9.)) - .5)) * smoothstep(.36, .6, rn(q * .16 + 21.)); }
+          float g = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .75, .16) * (g * 1.2 + .06), pz * .42 * (1. - vSurf.y) * (1. - .75 * own));
+          sick = pz * smoothstep(.034, .004, abs(rn(q * .3 + vec3(0., -uTime * .12, 9.)) - .5)) * smoothstep(.36, .6, rn(q * .16 + 21.)) * (1. - .8 * own); }
         if (vola > .5) { float n = abs(rn(q * .26 + 40.) - .5); veinK = smoothstep(.045, .006, n) * smoothstep(.3, .5, rn(q * .12 + 5.)); diffuseColor.rgb *= 1. - .62 * smoothstep(.12, .03, n); }
         if (uEmber > 0.) { float raw = vC.y, n = rn(vRest * .15), k = abs(n - .5), k2 = abs(rn(vRest * .34 + 5.) - .5), sk = step(vSurf.w, .1) * by4(uVein, vE.w);
           float on = smoothstep(.5 - .36 * raw, .66 - .3 * raw, rn(vRest * .07 + 3.) + .06);
@@ -1441,12 +1449,12 @@
           diffuseColor.rgb *= 1. - sk * (.5 * smoothstep(.09, .02, k) + .3 * raw); }
         // Frost: rime climbs from the feet and a thin crust sits on ledges; the body keeps its own colour.
         float fn = rn(vRest * .5 + vA.y * 5.);
-        ice = vB.w * max(smoothstep(.3, .1, hy + (fn - .5) * .34) * .85, smoothstep(.62, .74, fn * .72 + vW3N.y * .26) * .5); ice = min(vB.w, 1.) > 0. ? max(ice / max(vB.w, 1.), clamp(vB.w - 1., 0., 1.) * (.6 + .34 * fn)) : 0.; // above 1: frozen through
+        ice = vB.w * max(smoothstep(.3, .1, hy + (fn - .5) * .34) * .85, smoothstep(.62, .74, fn * .72 + vW3N.y * .26) * .5); ice = min(vB.w, 1.) > 0. ? max(ice / max(vB.w, 1.), clamp(vB.w - 1., 0., 1.) * (.6 + .34 * fn)) : 0.; ice *= (1. - .72 * own * smoothstep(.95, .4, vW3N.y)) * (1. - .6 * own * uBig); // above 1: frozen through
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.12, .38, .74), vec3(.5, .76, .95), fn), ice);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(1.), vB.rgb, .7), vA.z * .05);`,
       emissive: `
         { vec3 NW = normalize(vW3N); float nv = clamp(dot(NW, V), 0., 1.), fr = pow(1. - nv, 2.6), nl = dot(NW, uSun);
-          totalEmissiveRadiance += diffuseColor.rgb * (.13 + fr * .5) + vec3(1., .84, .62) * fr * (.08 + .22 * max(NW.y, 0.) + .2 * max(-nl, 0.)); // fill and rim keep the figure clear of the ground
+          totalEmissiveRadiance += diffuseColor.rgb * (.13 + fr * .5) * (1. + .6 * vPack.x) + vec3(1., .84, .62) * fr * (.08 + .22 * max(NW.y, 0.) + .2 * max(-nl, 0.)); // fill and rim keep the figure clear of the ground
           // Light bleeding through skin and cloth: a warm band where the sun turns to shadow, and velvet edges on cloth.
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.35, .5, .28) * smoothstep(-.6, .05, nl) * smoothstep(.55, .05, nl) * .6 * (1. - vSurf.y);
           totalEmissiveRadiance += diffuseColor.rgb * cloth * pow(1. - nv, 1.6) * .35;
@@ -1454,11 +1462,11 @@
           if (vSurf.y > .01) { vec3 R = reflect(-V, NW); float h = R.y; totalEmissiveRadiance += diffuseColor.rgb * (1. - ice) * (vec3(.55, .75, 1.2) * smoothstep(.0, .75, h) * .5 + vec3(1.5, 1.1, .7) * smoothstep(.1, .0, abs(h - .16)) * .45 + vec3(2.4, 1.8, 1.1) * pow(max(dot(R, uSun), 0.), 26.)); }
           totalEmissiveRadiance += glint * (1. - ice) * (1. - .85 * vA.w) + vec3(.3, 1.5, .08) * sick * (.6 + .4 * sin(uTime * 3. + vRest.y * .4)) + vec3(2.8, .62, .05) * veinK * (.45 + .55 * pow(.5 + .5 * sin(uTime * 5. + vA.y * 20.), 2.));
           totalEmissiveRadiance += by4(uCoreBy, vE.w) * uCoreCol * exp(-dot(vRest - uCore.xyz, vRest - uCore.xyz) / (uCore.w * uCore.w)) * (.5 + .15 * sin(uTime * 3. + vA.y * 9.) + vC.z * .15) * (.25 + .75 * nv);
-          totalEmissiveRadiance += vec3(.06, .32, .95) * min(vB.w, 1.3) * fr * .5 + vec3(.02, .07, .14) * ice;
+          totalEmissiveRadiance += vec3(.06, .32, .95) * min(vB.w, 1.3) * fr * .5 * (1. - .75 * uBig) + vec3(.02, .07, .14) * ice;
           float em = rn(vec3(vRest.x * .3, vRest.y * .24 - uTime * 2.6, vRest.z * .3));
-          totalEmissiveRadiance += vec3(1.5, .27, .02) * vC.x * (smoothstep(.56, .74, em + .16 * smoothstep(.7, .1, vRest.y / uH)) * .75 + fr * .3) * (.85 + .15 * sin(uTime * 9. + vA.y * 20.));
+          totalEmissiveRadiance += vec3(1.5, .27, .02) * vC.x * (1. - max(.85 * vPack.x * smoothstep(.12, .42, vRest.y / uH), .95 * uBig * smoothstep(.04, .24, vRest.y / uH))) * (smoothstep(.56, .74, em + .16 * smoothstep(.7, .1, vRest.y / uH)) * .75 + fr * .3) * (.85 + .15 * sin(uTime * 9. + vA.y * 20.));
           totalEmissiveRadiance += uEmber * (uVeinCol * veins * (.7 + .3 * sin(uTime * 2.4 + vRest.y * .1) + .5 * vC.z + .25 * vC.y) + uVeinCol * vec3(.58, .3, .6) * fr * (.34 + .15 * vC.z) * by4(uVein, vE.w));
-          totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(1.), vB.rgb, .8) * vA.z * (.25 + fr * .8); // a hit lights the body in its own colour
+          totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(1.), vB.rgb, .8) * vA.z * (.25 + fr * .8) * (1. - .6 * uBig); // a hit lights the body in its own colour
           if (vA.w > 0.) totalEmissiveRadiance += (vB.rgb * vB.rgb * 3. + .1 * vB.rgb) * (smoothstep(.055, .0, eg) + .1 * smoothstep(.2, .03, eg)); }`,
     });
     const patch = m.onBeforeCompile; // the mark in alpha, see W.fig
@@ -1497,17 +1505,21 @@
         ...W.uniforms,
         ...rigUniforms(spec),
         uInk: { value: spec.ink },
+        uTint: { value: new T.Color(spec.tint) },
         uMark: W.fig.mark,
+        uBig: { value: spec.boss ? 1 : 0 },
+        uThick: W.fig.thick,
         uEmber: { value: spec.ember && !spec.veinCol ? 1 : 0 },
       },
-      vertexShader: `${W.GLSL}\n${RIG_PARS}\nattribute vec4 aInk; uniform float uInk; varying vec3 vInk;
+      vertexShader: `${W.GLSL}\n${RIG_PARS}\nattribute vec4 aInk; uniform float uInk, uBig, uThick; varying vec3 vInk;
         void main() { vec3 p = position, n = normal; rig(p, n); ${RIG_VAR} vInk = aInk.rgb;
           vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.);
-          w.xyz += normalize(mat3(instanceMatrix) * n) * uInk * aInk.a * min(1., rigS * 3.);
+          w.xyz += normalize(mat3(instanceMatrix) * n) * (uInk + max(vPack.x * (.6 + .4 * vPack.y), .7 * uBig * uThick)) * aInk.a * min(1., rigS * 3.);
           gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `${W.GLSL}\n${DISSOLVE}\nvarying vec3 vInk; uniform float uEmber, uMark;
+      fragmentShader: `${W.GLSL}\n${DISSOLVE}\nvarying vec3 vInk; uniform float uEmber, uMark, uBig; uniform vec3 uTint;
         void main() { if (vA.w > 0. && gone() < 0. || vE.y > .02 && grid() < vE.y * .8) discard;
-          vec3 c = vInk * .05 + vec3(.012, .006, .012); c = mix(c, vec3(.012, .035, .085), min(vB.w, 1.) * .7) + vec3(.5, .05, .0) * uEmber * vC.z * .3;
+          vec3 c = vInk * .05 + vec3(.012, .006, .012); c = mix(c, vec3(.012, .035, .085), min(vB.w, 1.) * .7 * (1. - uBig)) + vec3(.5, .05, .0) * uEmber * vC.z * .3;
+          c = mix(c, uTint * 1.1 + .06, vPack.x * vPack.y); // in a pack, foes worth aiming at wear a bright line in their own colour
           gl_FragColor = vec4(mix(c, vB.rgb, vA.z * .06), 1. + uMark); }`,
     });
   }
@@ -1530,16 +1542,19 @@
         ...rigUniforms(spec),
         uTint: { value: new T.Color(spec.tint) },
         uH: { value: spec.h },
+        uBig: { value: spec.boss ? 1 : 0 },
+        uSun: { value: W.sunDir },
       },
       vertexShader: `${W.GLSL}\n${RIG_PARS}\nattribute vec4 aSurf; attribute vec3 color; attribute vec4 iV; varying vec3 vN, vC0; varying vec2 vS, vV;
-        void main() { vec3 p = position, n = normal; rig(p, n); ${RIG_VAR} vN = mat3(instanceMatrix) * n; vC0 = color; float iS = floor(iE.y * .5) / 63.; vS = vec2(iS, aSurf.z);
+        void main() { vec3 p = position, n = normal; rig(p, n); ${RIG_VAR} vN = mat3(instanceMatrix) * n; vC0 = color; float iS = mod(floor(iE.y * .5), 64.) / 63.; vS = vec2(iS, aSurf.z);
           vec3 p0 = position, n0 = normal; rigAt(p0, n0, iA.x - iV.w); vV = (projectionMatrix * viewMatrix * vec4((instanceMatrix * vec4(p - p0, 0.)).xyz + iV.xyz, 0.)).xy * .5; // where this point was a frame ago
           gl_Position = iS < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * instanceMatrix * vec4(p, 1.); }`,
-      fragmentShader: `layout(location = 0) out vec4 oLook; layout(location = 1) out vec4 oMove; varying vec3 vRest, vN, vC0; varying vec4 vA, vB, vC, vE; varying vec2 vS, vV; uniform vec3 uTint; uniform float uH, uTime;
+      fragmentShader: `layout(location = 0) out vec4 oLook; layout(location = 1) out vec4 oMove; varying vec3 vRest, vN, vC0; varying vec4 vA, vB, vC, vE; varying vec2 vS, vV, vPack; uniform vec3 uTint, uSun; uniform float uH, uTime, uBig;
         void main() { if (vE.y > .02 && fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(uTime * 120.), 64.), vec2(.06711056, .00583715)))) < vE.y * .8) discard; vec3 n = normalize(vN); float lamp = step(.95, vS.y);
-          vec3 c = mix(uTint, vec3(.25, .7, 1.), min(vB.w, 1.) * (.12 + .85 * smoothstep(.62, .2, vRest.y / uH))); // frost climbs from the feet, as on the body
-          c = mix(c, vec3(1., .36, .05), vC.x * .5); c = mix(c, mix(vec3(1.), vB.rgb, .5), vA.z * .15);
+          vec3 c = mix(uTint, vec3(.25, .7, 1.), min(vB.w, 1.) * (.12 + .85 * smoothstep(.62, .2, vRest.y / uH)) * (1. - .5 * vPack.x)); // frost climbs from the feet, as on the body
+          c = mix(c, vec3(1., .36, .05), vC.x * .5 * (1. - .6 * vPack.x)); c = mix(c, mix(vec3(1.), vB.rgb, .5), vA.z * .15);
           c *= .66 + .22 * n.y + .3 * pow(1. - clamp(dot(n, vec3(.6124, .5, .6124)), 0., 1.), 2.); // a hint of the form
+          c = mix(c, vC0 * (.5 + .75 * max(dot(n, uSun), 0.) + .2 * n.y + .35 * pow(1. - clamp(dot(n, vec3(.6124, .5, .6124)), 0., 1.), 2.)), uBig); // a boss keeps his own paint behind a tower
           c = mix(c, vC0 / max(max(vC0.r, vC0.g), max(vC0.b, .01)), lamp);                         // eyes, orbs and runes stay lit
           oLook = vec4(sqrt(clamp(c, 0., 1.)), vS.x * .49 + lamp * .5); oMove = vec4(vV, 0., 1.); }`,
     });
@@ -1565,11 +1580,12 @@
         uR: { value: 2 },
         uRange: { value: 3000 },
         uLv: { value: 1 },
+        uBoss: { value: 0 },
         uCell: { value: new T.Vector2() },
       },
       vertexShader:
         'attribute vec3 aRun; uniform vec2 uCell; void main() { gl_Position = vec4((vec2(mix(aRun.x, aRun.y, position.x), aRun.z + position.y)) * uCell - 1., 0., 1.); }',
-      fragmentShader: `uniform sampler2D tC, tD; uniform float uR, uRange, uLv;
+      fragmentShader: `uniform sampler2D tC, tD; uniform float uR, uRange, uLv, uBoss;
         void main() { ivec2 at = ivec2(gl_FragCoord.xy), hi = textureSize(tC, 0) - 1; vec4 c = texelFetch(tC, at, 0); float d = texelFetch(tD, at, 0).r, in0 = step(.03, c.a), miss = 0., near = 0.; vec4 nc = vec4(0.); float nd = 1.;
           for (int i = 0; i < 12; i++) { float a = float(i) * .5236; ivec2 q = clamp(at + ivec2(round(vec2(cos(a), sin(a)) * uR)), ivec2(0), hi); float qa = texelFetch(tC, q, 0).a, qd = texelFetch(tD, q, 0).r;
             if (qa < .03) miss += 1.; else { near += 1.; miss += .75 * smoothstep(9., 16., (qd - d) * uRange) * in0; if (qd < nd) { nd = qd; nc = texelFetch(tC, q, 0); } } }
@@ -1577,8 +1593,8 @@
           if (in0 < .5) { c = nc; d = nd; }
           float lamp = step(.5, c.a), fade = min(1., (c.a - .5 * lamp) / .49); vec3 k = c.rgb * c.rgb; float top = max(k.r, max(k.g, k.b));
           vec3 hue = k / max(top, .01); float rim = smoothstep(.04, .36, miss / 12.);
-          vec3 fill = mix(k * .72, hue * 1.05, lamp), edge = mix(hue, vec3(1.), .16) * 1.15;
-          vec4 o = vec4(mix(fill, edge, rim), mix(mix(.74, .9, lamp), .95, rim));
+          vec3 fill = mix(k * mix(.72, 1., uBoss), hue * 1.05, lamp), edge = mix(hue, vec3(1.), .16) * 1.15;
+          vec4 o = vec4(mix(fill, edge, rim), mix(mix(mix(.74, .94, uBoss), .9, lamp), .95, rim));
           if (in0 < .5) o = vec4(hue * .035, .72 * smoothstep(0., .45, near / 12.)); // the ink line, as on the visible body
           o.a *= fade; gl_FragColor = vec4(o.rgb * uLv * o.a, o.a); gl_FragDepth = d - 2. / uRange; }`,
     });
@@ -1614,6 +1630,7 @@
       runs(cam, target.width, target.height, Math.max(1.5, W.pxPerUnit * W.pr * 0.95) + 2);
       u.uRange.value = cam.far - cam.near;
       u.uR.value = Math.max(1.5, W.pxPerUnit * W.pr * 0.95);
+      u.uBoss.value = SIL.boss ? 1 : 0; // while he is here, whatever stands behind a tower is nearly solid
       u.uLv.value = 0.5 + 0.5 * clamp01((l.r + l.g + l.b) / 7);
       q.visible = true;
       F.tex.value = rt.texture;
@@ -1715,31 +1732,59 @@
   }
 
   // ---------- geometry baking ----------
-  // Joins equal vertices of one part again (W.merge writes triangles), which cuts the vertex shader work about fourfold.
-  function weld(count, key, src, sizes) {
-    const map = new Map(),
-      index = [],
-      out = sizes.map(() => []);
-    for (let i = 0; i < count; i++) {
-      const k = key(i);
-      if (k === null) continue;
-      let id = map.get(k);
-      if (id === undefined) {
-        id = map.size;
-        map.set(k, id);
-        src.forEach((a, n) => {
-          for (let c = 0; c < sizes[n]; c++) out[n].push(a[i * sizes[n] + c]);
-        });
+  // Numbers things in the order they first come: the same key and group, the same number. For up to n keys.
+  function numberer(n) {
+    let size = 16;
+    while (size < n * 2) size *= 2;
+    const keys = new Float64Array(size),
+      of = new Int32Array(size),
+      ids = new Int32Array(size).fill(-1);
+    const num = (key, group = 0) => {
+      const hi = Math.floor(key / 4294967296),
+        lo = key - hi * 4294967296;
+      let h = Math.imul(lo ^ Math.imul(hi, 2654435761) ^ Math.imul(group, 668265263), 2246822519);
+      h ^= h >>> 15;
+      for (let at = h & (size - 1); ; at = (at + 1) & (size - 1)) {
+        if (ids[at] < 0) {
+          keys[at] = key;
+          of[at] = group;
+          return (ids[at] = num.size++);
+        }
+        if (keys[at] === key && of[at] === group) return ids[at];
       }
-      index.push(id);
-    }
-    return { index, out };
+    };
+    num.size = 0;
+    return num;
+  }
+  // Joins equal vertices of one part again (W.merge writes triangles), which cuts the vertex shader work about fourfold.
+  function* weld(count, key, src, sizes) {
+    const num = numberer(count),
+      index = new Uint32Array(count),
+      keep = new Uint32Array(count);
+    let m = 0;
+    yield* W.chunks(count, (i, end) => {
+      for (; i < end; i++) {
+        const k = key(i);
+        if (k === null) continue;
+        const known = num.size,
+          id = num(k);
+        if (id === known) keep[id] = i; // a new one
+        index[m++] = id;
+      }
+    });
+    const out = src.map((a, n) => {
+      const s = sizes[n],
+        o = new Float32Array(num.size * s);
+      for (let i = 0; i < num.size; i++) for (let c = 0; c < s; c++) o[i * s + c] = a[keep[i] * s + c];
+      return o;
+    });
+    yield;
+    return { index: num.size > 65535 ? index.slice(0, m) : new Uint16Array(index.subarray(0, m)), out };
   }
   // Contact shade between parts, baked into the vertex colours: every part counts as an ellipsoid that darkens the
   // surfaces close to it that face it (under the chin, behind the belt, inside the elbows).
   function* shade(P, N, C, S, part, parts) {
-    const p = new T.Vector3(),
-      l = new T.Vector3();
+    const l = new T.Vector3();
     const big = parts.filter((o) => o.r > 1.3 && !o.glow).map((o) => Object.assign(o, { far: (o.R + 6) ** 2 * 1.001 }));
     let of = -1,
       near = big; // the parts that can reach this one at all
@@ -1753,16 +1798,18 @@
       }
       let k = 1;
       for (const o of near) {
-        p.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
-        const dx = o.c.x - p.x,
-          dy = o.c.y - p.y,
-          dz = o.c.z - p.z;
+        const dx = o.c.x - P[i * 3],
+          dy = o.c.y - P[i * 3 + 1],
+          dz = o.c.z - P[i * 3 + 2];
         if (dx * dx + dy * dy + dz * dz > o.far) continue; // the cheap test first
-        const D = Math.hypot(dx, dy, dz);
+        const D = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (D > o.R + 6) continue;
         const face = (dx * N[i * 3] + dy * N[i * 3 + 1] + dz * N[i * 3 + 2]) / (D || 1);
         if (face < 0.05) continue;
-        l.copy(p).applyMatrix4(o.inv).sub(o.lc).divide(o.half);
+        l.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])
+          .applyMatrix4(o.inv)
+          .sub(o.lc)
+          .divide(o.half);
         const gap = Math.max(0, (l.length() - 1) * o.r),
           reach = Math.min(5, o.r * 0.9);
         if (gap < reach) k *= 1 - 0.62 * (1 - gap / reach) * W.smooth(0.05, 0.6, face);
@@ -1781,9 +1828,60 @@
     while (!r.done);
     return r.value;
   };
-  function bake(type) {
-    const near = whole(bakeOne(type, BUILD[type], SPEC[type]));
-    return { near, far: near };
+  // What a model tells its materials. The materials are made (and compiled) before the model is, so they hold these places.
+  const TOLD = ['uJ', 'uStep', 'uToe', 'uCore', 'uCoreCol', 'uCoreBy', 'uVein', 'uVeinCol'];
+  // Stands in for a model that is not made yet; it is never drawn.
+  function blank() {
+    const g = new T.BufferGeometry();
+    for (const nm of ['position', 'normal', 'color']) g.setAttribute(nm, new T.BufferAttribute(new Float32Array(9), 3));
+    return g;
+  }
+  const wear = (k, { body, hull }) => {
+    for (const nm of INST) {
+      body.setAttribute(nm, k[nm]);
+      hull.setAttribute(nm, k[nm]);
+    }
+    body.setAttribute('iV', k.iV);
+  };
+  function* first(type) {
+    const k = kinds[type],
+      spec = SPEC[type],
+      held = TOLD.map((n) => spec[n]),
+      near = yield* bakeOne(type, BUILD[type], spec);
+    TOLD.forEach((n, i) => {
+      held[i].value = spec[n].value;
+      spec[n] = held[i];
+    });
+    wear(k, near);
+    k.geo = { near, far: near };
+    k.lod = 'near';
+    k.mesh.geometry = k.sil.geometry = near.body;
+    k.hull.geometry = near.hull;
+    k.mesh.userData.unmade = k.hull.userData.unmade = false;
+    k.made = true;
+  }
+  // The first models are made while the title shows, a little each frame. One that is needed sooner is finished at once.
+  let firsts = null; // { type, g }
+  function makeNow(type) {
+    const g = firsts && firsts.type === type ? firsts.g : first(type);
+    if (firsts && firsts.type === type) firsts = null;
+    whole(g);
+  }
+  function makeNext() {
+    if (!firsts) {
+      const type = Object.keys(kinds).find((t) => !kinds[t].made);
+      if (!type) return false;
+      firsts = { type, g: first(type) };
+    }
+    const end = performance.now() + 2;
+    W.making = true;
+    do
+      if (firsts.g.next().done) {
+        firsts = null;
+        break;
+      }
+    while (performance.now() < end);
+    return true;
   }
   let restUntil = 0,
     making = null; // making: { k, g }, the far model in the works
@@ -1795,18 +1893,15 @@
       let r;
       do r = g.next();
       while (!r.done && performance.now() < end);
+      W.making = true; // nothing else is built in this picture
       if (!r.done) return;
       const far = (k.geo.far = r.value);
       making = null;
-      for (const nm of INST) {
-        far.body.setAttribute(nm, k[nm]);
-        far.hull.setAttribute(nm, k[nm]);
-      }
-      far.body.setAttribute('iV', k.iV);
+      wear(k, far);
       if (k.lod === 'far') k.lod = '';
       return;
     }
-    if (restUntil-- > 0) return;
+    if (makeNext() || restUntil-- > 0) return;
     restUntil = 10;
     for (const type in kinds) {
       const k = kinds[type];
@@ -1917,7 +2012,7 @@
       parts = [];
     let id = 0;
     yield;
-    const geo = W.merge(root, {
+    const geo = yield* W.mergeWork(root, {
       flat: false,
       tag: (o, n) => {
         const j = up(o);
@@ -1957,26 +2052,24 @@
     const mk = (r, names) => {
       const g = new T.BufferGeometry();
       names.forEach(([nm, sz], i) => {
-        if (nm) g.setAttribute(nm, new T.Float32BufferAttribute(r.out[i], sz));
+        if (nm) g.setAttribute(nm, new T.BufferAttribute(r.out[i], sz));
       });
-      g.setIndex(r.index);
+      g.setIndex(new T.BufferAttribute(r.index, 1));
       return g;
     };
     // Corner number per vertex: same part, same place. Numbers as keys (16 bits per axis) are far quicker than text.
-    const corner = new Int32Array(n);
-    let corners = 0;
-    for (let i = 0, at = new Map(), of = -1; i < n; i++) {
-      if (part[i] !== of) {
-        of = part[i];
-        at = new Map();
-      } // the vertices of a part follow one another
-      const k = ((q(P[i * 3]) + 32768) * 65536 + q(P[i * 3 + 1]) + 32768) * 65536 + q(P[i * 3 + 2]) + 32768;
-      let c = at.get(k);
-      if (c === undefined) at.set(k, (c = corners++));
-      corner[i] = c;
-    }
+    const corner = new Int32Array(n),
+      num = numberer(n);
+    yield* W.chunks(n, (i, end) => {
+      for (; i < end; i++)
+        corner[i] = num(
+          ((q(P[i * 3]) + 32768) * 65536 + q(P[i * 3 + 1]) + 32768) * 65536 + q(P[i * 3 + 2]) + 32768,
+          part[i],
+        );
+    });
+    const corners = num.size;
     yield;
-    const wb = weld(
+    const wb = yield* weld(
       n,
       (i) => ((corner[i] * 512 + q(N[i * 3]) + 200) * 512 + q(N[i * 3 + 1]) + 200) * 512 + q(N[i * 3 + 2]) + 200,
       [P, N, C, S, joint, part],
@@ -1998,24 +2091,23 @@
       SN = new Float32Array(n * 3),
       IC = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) for (let c2 = 0; c2 < 3; c2++) sum[corner[i] * 3 + c2] += N[i * 3 + c2];
-    for (let i = 0; i < n; i++) {
-      const a = corner[i] * 3,
-        l = Math.hypot(sum[a], sum[a + 1], sum[a + 2]) || 1;
-      for (let c2 = 0; c2 < 3; c2++) {
-        SN[i * 3 + c2] = sum[a + c2] / l;
-        IC[i * 4 + c2] = C[i * 3 + c2];
+    yield* W.chunks(n, (i, end) => {
+      for (; i < end; i++) {
+        const a = corner[i] * 3,
+          l = Math.hypot(sum[a], sum[a + 1], sum[a + 2]) || 1;
+        for (let c2 = 0; c2 < 3; c2++) {
+          SN[i * 3 + c2] = sum[a + c2] / l;
+          IC[i * 4 + c2] = C[i * 3 + c2];
+        }
+        IC[i * 4 + 3] = ink[i];
       }
-      IC[i * 4 + 3] = ink[i];
-    }
-    const hull = mk(
-      weld(n, (i) => (ink[i] ? corner[i] : null), [P, SN, IC, joint], [3, 3, 4, 1]),
-      [
-        ['position', 3],
-        ['normal', 3],
-        ['aInk', 4],
-        ['aJoint', 1],
-      ],
-    );
+    });
+    const hull = mk(yield* weld(n, (i) => (ink[i] ? corner[i] : null), [P, SN, IC, joint], [3, 3, 4, 1]), [
+      ['position', 3],
+      ['normal', 3],
+      ['aInk', 4],
+      ['aJoint', 1],
+    ]);
     geo.dispose();
     if (longer)
       for (const g of [body, hull]) {
@@ -2064,6 +2156,7 @@
     k.mesh.receiveShadow = true;
     k.mesh.castShadow = !k.noShadow;
     k.mesh.frustumCulled = k.hull.frustumCulled = false;
+    k.mesh.userData.unmade = k.hull.userData.unmade = !k.made; // see warmStep in core.js
     k.mesh.userData.foe = k.hull.userData.foe = true; // drawn in the last part of the scene, see inParts in core.js
     W.scene.add(k.mesh, k.hull);
     if (k.sil) {
@@ -2615,9 +2708,12 @@
     return Math.atan2(-dir.y, dir.x);
   }
   // Where the figure walks, relative to the enemy's own point: its lane, its place in the file, and a rounded corner.
+  const WIDE = 0.37,
+    BEND = 0.45,
+    TURN = 0.6;
   function lane(e, s, path) {
     const total = path.total,
-      ends = W.smooth(0.05, 0.9, e.travel) * W.smooth(0.15, 1.3, total - e.travel),
+      ends = W3.smooth(0.05, 0.9, e.travel) * W3.smooth(0.15, 1.3, total - e.travel),
       dist = e.travel + s.along * ends;
     along(path, e.travel, probe);
     const rx = probe.x,
@@ -2630,14 +2726,23 @@
       along(path, dist + k * 0.13 * ends, probe);
       x += probe.x / 5;
       y += probe.y / 5;
-      dx += probe.dx;
-      dy += probe.dy;
     }
+    // Across the road: taken from the line between two points of it, which turns evenly in a bend, so nobody jumps there.
+    along(path, dist - TURN * ends, probe);
+    dx -= probe.x;
+    dy -= probe.y;
+    along(path, dist + TURN * ends, probe);
+    dx += probe.x;
+    dy += probe.y;
     along(path, dist, probe);
     const l = Math.hypot(dx, dy) || 1,
-      k = s.lane * ends * (0.45 + 0.55 * W.smooth(0.05, 0.75, probe.turn));
+      fan = s.fan || 0, // a pack uses more of the road's width, up to WIDE from the middle, and keeps more of it in bends
+      wide = Math.max(-WIDE, Math.min(WIDE, s.lane * (1 + 0.45 * fan))),
+      bend = BEND + 0.12 * fan,
+      k = wide * ends * (bend + (1 - bend) * W3.smooth(0.05, 0.75, probe.turn));
     spot.x = x - rx - (dy / l) * k;
     spot.y = y - ry + (dx / l) * k;
+    return spot;
   }
 
   // ---------- per frame ----------
@@ -2647,17 +2752,13 @@
   const ease = (a, b, k) => a + (b - a) * k,
     clamp01 = (v) => Math.min(1, Math.max(0, v)),
     bump = (a, b, c, e, v) => W.smooth(a, b, v) * (1 - W.smooth(c, e, v));
-  const PACK = [
-    [0, 0.27],
-    [0.2, -0.27],
-    [-0.22, 0.24],
-    [0.42, -0.25],
-    [-0.42, 0.04],
-    [0.6, 0.2],
-    [-0.6, -0.2],
-  ]; // a swarm's formation: along, across
+  // Biters and slimelets run in three files, the next one always in another file, so that those of one file are far enough
+  // apart to be seen one by one. HEAP: where those stand along the road who are born on one spot.
+  const FILES = [0.25, -0.25, 0.02],
+    HEAP = [0, 0.2, -0.22, 0.42, -0.42, 0.6, -0.6];
   let packAt = -1,
     packN = 0,
+    packTo = 0,
     count = 0;
   // Which figure an enemy wears: bosses by e.boss.id, all others by type. Whatever has no figure of its own walks as a grunt.
   const figOf = (e) =>
@@ -2668,6 +2769,33 @@
       : SPEC[e.type]
         ? e.type
         : 'grunt';
+  // How closely each foe is packed, as it looks on the screen: e.w3crowd, 0 for one or two together, 1 from about four on one spot
+  // of the road. Bodies, effects and health bars all go by it. e.w3prime: whoever changes the fight stays easiest to spot.
+  function crowdStep(list, dt) {
+    let most = 0;
+    SIL.boss = false;
+    for (const e of list) {
+      if (e.boss && e.hp > 0) SIL.boss = true;
+      let n = 0;
+      if (!e.under && !(e.veiled > 0.5))
+        for (const o of list) {
+          if (o === e || o.under || o.veiled > 0.5 || o.hp <= 0) continue;
+          const x = e.x + (e.w3ox || 0) - o.x - (o.w3ox || 0),
+            y = e.y + (e.w3oy || 0) - o.y - (o.w3oy || 0),
+            a = (x - y) * 0.71,
+            b = (x + y) * 0.46, // 24 px and 12 px a tile, against a reach of 34 and 26 px
+            d = a * a + b * b;
+          if (d < 1) n += 1 - Math.sqrt(d);
+        }
+      const to = W3.smooth(0.8, 2.4, n);
+      e.w3crowd = e.w3crowd === undefined ? to : ease(e.w3crowd, to, 1 - Math.exp(-dt * 4));
+      if (e.w3crowd < 0.01 && !to) e.w3crowd = 0;
+      const F = e.def || {};
+      e.w3prime = e.type === 'boss' || !!(e.elite || e.affix || F.heal || F.banner || F.hex);
+      if (e.w3crowd > most) most = e.w3crowd;
+    }
+    W3.fig.pack = most;
+  }
   function begin(e, game, f, spec) {
     const look = enemyLook(e),
       big = !!spec.boss;
@@ -2683,6 +2811,7 @@
       last: e.shield,
       lane: 0,
       along: 0,
+      fan: 0,
       x: 0,
       y: 0,
       cheer: 0,
@@ -2725,14 +2854,13 @@
     if (e.boss && e.boss.lesser) s.sc *= 0.8;
     if (quiet) return s;
     if (f === 'swarm' || f === 'slimelet') {
-      // a pack fans out left and right; those born at one point in one frame also spread along the road
-      const same = packAt === now;
+      const heap = packAt === now && Math.abs(e.travel - packTo) < 0.1;
       if (now - packAt > 900) packN = 0;
       packAt = now;
-      const i = packN++ % PACK.length,
-        p = PACK[i];
-      s.along = same && f === 'swarm' ? p[0] : 0.2 - i * 0.1;
-      s.lane = p[1] + (s.seed - 0.5) * 0.06;
+      packTo = e.travel;
+      const i = packN++;
+      s.along = (heap ? HEAP[i % HEAP.length] : 0) + (s.seed - 0.5) * 0.1;
+      s.lane = FILES[i % FILES.length] + (s.seed - 0.5) * 0.06;
     } else {
       s.lane = (((count++ * 0.618) % 1) * 2 - 1) * spec.lane;
       s.along = (s.seed - 0.5) * 0.2 * (spec.lane > 0 ? 1 : 0);
@@ -3204,6 +3332,15 @@
   }
   // Direction of a blow (a screen angle) as forward and right-hand shares of a figure.
   const blow = { f: 0, r: 0, x: 0, z: 0 };
+  // The same for an angle on the map (tiles).
+  function blowDir2(a, yaw) {
+    const x = Math.cos(a),
+      z = Math.sin(a),
+      fx = Math.cos(yaw),
+      fz = -Math.sin(yaw);
+    blow.f = x * fx + z * fz;
+    blow.r = z * fx - x * fz;
+  }
   function blowDir(a, yaw) {
     const c = Math.cos(a),
       q = Math.sin(a) * 2;
@@ -3269,13 +3406,18 @@
           q = -Math.sin(t);
         spot.x = -q * b * w;
         spot.y = c * b * w;
-      } else lane(e, s, path);
+      } else {
+        // sideways steps are slow, so that no foot is seen to slide
+        const to = big ? 0 : e.w3crowd || 0;
+        s.fan = ease(s.fan, to, 1 - Math.exp(-dt * (to > s.fan ? 1.6 : 0.5)));
+        lane(e, s, path);
+      }
       s.x = spot.x;
       s.y = spot.y;
     }
     e.w3ox = s.x;
     e.w3oy = s.y;
-    const solid = stun && !(e.auras && !(e.auras.ice > now) && !(e.slowUntil > now)); // held by ice, not by a shock
+    const solid = stun && !(e.staggerUntil > now) && !(e.auras && !(e.auras.ice > now) && !(e.slowUntil > now)); // held by ice, not by a shock
     s.frost = ease(s.frost, !dead && (solid || e.slowUntil > now) ? (solid ? 1.75 : 1) : 0, step);
     s.burn = ease(s.burn, e.burn && now < e.burn.until ? 1 : 0, step);
     s.ice = ease(s.ice, dead ? 0 : solid ? 1 : e.slowUntil > now ? 0.5 : 0, step);
@@ -3298,7 +3440,14 @@
       s.cast = 1;
     }
     s.cast = Math.max(0, s.cast - dt * 1.4);
-    s.cheer = ease(s.cheer, !dead && leave < 0 && rem < 3.4 && rem > 1.45 ? 1 : 0, step * 0.8); // the dance is over before the gate, where raised arms would hit the arch
+    const dread = !dead && !big && e.dreadUntil > now; // a meteor is falling on him: arms up (src/scene/feel.js)
+    s.cheer = ease(
+      s.cheer,
+      dread || (!dead && leave < 0 && rem < 3.4 && rem > 1.45) ? 1 : 0,
+      dread ? step * 1.6 : step * 0.8,
+    ); // the dance is over before the gate, where raised arms would hit the arch
+    const pack = quiet || dead ? 0 : e.w3crowd || 0,
+      thin = 1 - 0.5 * pack; // what clings to each foe of a pack gets smaller, as its neighbours burn and freeze too
     const age = e.flashAt === undefined ? 1e9 : now - e.flashAt;
     let flash = Math.min(1, Math.max(0, 1 - age / 110));
     const sq = age < 190 ? Math.sin(PI * Math.min(1, age / 190)) * (big ? 0.035 : 0.14) : 0;
@@ -3430,7 +3579,7 @@
         P.roar = C.greet;
         if (act.pose) act.pose(C);
       }
-      cheer = wind;
+      cheer = dead ? wind : wind - 0.55 * (C.droop || 0) * (1 - wind);
       if (dead) s.ph = C.ph;
     } else if (dead) {
       const u = clamp01((now - e.deadAt) / (e.deathMs || DEATH_MS));
@@ -3518,6 +3667,22 @@
       P.slide += 3.4 * s.fl * s.flF;
       P.slip += 3.4 * s.fl * s.flS;
     }
+    // A vent burst under him (island_events.js): up and away from it, turning over a little, and down again on his own place.
+    const bw = e.w3blow;
+    if (bw && !dead) {
+      const u = (now - bw.at) / (380 + 160 * bw.k);
+      if (u >= 1) e.w3blow = null;
+      else if (u > 0) {
+        const a = Math.sin(PI * u) * bw.k;
+        blowDir2(bw.a, s.yaw);
+        P.hop += 17 * a;
+        P.fall -= 0.75 * a * blow.f;
+        P.side += 0.75 * a * blow.r;
+        P.slide += 9 * a * blow.f;
+        P.slip += 9 * a * blow.r;
+        P.hurt = Math.max(P.hurt, 0.6 * a);
+      }
+    }
     if (fly && !dead) {
       P.side += s.bank;
       P.y += Math.sin(now * 0.0024 + s.seed * 12) * 3;
@@ -3576,7 +3741,11 @@
       D[j + 2] = s.look;
       D[j + 3] = P.crouch;
       E[j] = s.poison * 0.95 + (e.affix === 'volatile' ? 2 : 0);
-      E[j + 1] = Math.min(1, s.veil) + 2 * Math.ceil(show * 63);
+      E[j + 1] =
+        Math.min(1, s.veil) +
+        2 * Math.ceil(show * 63) +
+        128 * Math.round(pack * 15) +
+        (pack > 0 && e.w3prime ? 2048 : 0);
       E[j + 2] = strike;
       E[j + 3] = big ? s.ph : s.champ;
       if (!quiet) {
@@ -3658,17 +3827,17 @@
       glow.intensity = spec.light[1] * g * live * grow0 * (1 + 0.5 * P.roar + wind);
     }
     if (s.burn > 0.3 && !dead)
-      for (let q = 0; q < (big ? 14 : 6); q++) {
+      for (let q = 0; q < (big ? 8 : 6); q++) {
         const a = (time * 1.5 + q * 0.618 + s.seed) % 1,
           sd = W.hash2(q, 11),
           an = q * 2.4 + s.seed * 6,
-          w = spec.foot * 0.5 * sc * (1 - a * 0.4);
+          w = spec.foot * (big ? 0.95 : 0.5) * sc * (1 - a * (big ? 0.1 : 0.4));
         put(
           puffs,
           x + Math.cos(an) * w,
-          top + h * (0.15 + 0.4 * sd + 0.5 * a),
+          top + h * (big ? 0.02 + 0.06 * sd + 0.16 * a : 0.15 + 0.4 * sd + 0.5 * a), // on a boss it burns round the feet
           z + Math.sin(an) * w,
-          (2.4 + spec.h * 0.045) * (1.1 - a * 0.6),
+          (2.4 + spec.h * 0.045) * (1.1 - a * 0.6) * thin,
           1,
           1,
           EMBER,
@@ -3687,17 +3856,17 @@
     }
     // Poison: bubbles rise from the skin.
     if (s.poison > 0.2)
-      for (let q = 0; q < (big ? 9 : 4); q++) {
+      for (let q = 0; q < (big ? 5 : 4); q++) {
         const a = (time * 0.8 + q * 0.618 + s.seed) % 1,
           sd = W.hash2(q, 17),
           an = q * 2.4 + Math.floor(time * 0.8 + q * 0.618 + s.seed) * 1.7,
-          w = spec.foot * 0.55 * sc;
+          w = spec.foot * (big ? 0.95 : 0.55) * sc;
         put(
           puffs,
           x + Math.cos(an) * w,
-          top + h * (0.25 + 0.4 * sd + 0.45 * a),
+          top + h * (big ? 0.03 + 0.05 * sd + 0.18 * a : 0.25 + 0.4 * sd + 0.45 * a),
           z + Math.sin(an) * w,
-          (1.1 + spec.h * 0.022) * (0.6 + 0.7 * sd),
+          (1.1 + spec.h * 0.022) * (0.6 + 0.7 * sd) * (0.5 + 0.5 * thin),
           1,
           1,
           BUBBLE,
@@ -3714,7 +3883,7 @@
         y - 1,
         z,
         w,
-        Math.min(h * 0.62, spec.foot * 1.9 * sc) * s.root * (1 + 0.04 * Math.sin(now * 0.009)),
+        Math.min(h * (big ? 0.2 : 0.62), spec.foot * 1.9 * sc) * s.root * (1 + 0.04 * Math.sin(now * 0.009)),
         w,
         0,
         0,
@@ -3738,14 +3907,27 @@
           800,
           1.5 + spec.h * 0.025,
           3 + spec.h * 0.08,
-          0.42,
+          0.42 * thin,
           q * 70,
         );
     }
     if (s.ice > 0.04 && !fly) {
       const w = spec.foot * 0.78 * sc,
         g = Math.min(1, s.ice);
-      put(ices, x, y - 1.5 * (1 - g), z, w, spec.foot * 1.15 * g * g * sc, w, 0, 0, 0, 0, s.seed * 6);
+      put(
+        ices,
+        x,
+        y - 1.5 * (1 - g),
+        z,
+        w,
+        spec.foot * (big ? 0.5 : 1.15) * g * g * sc * (0.5 + 0.5 * thin),
+        w,
+        0,
+        0,
+        0,
+        0,
+        s.seed * 6,
+      );
       put(decals, x, y + 0.7, z, r * 1.45 * g, 1, r * 1.45 * g, 5, g, 0, s.seed * 6);
     }
     bubble(e, s, spec, x, top, z, fx, fz, sc, hop, dt, out, dead);
@@ -3916,7 +4098,7 @@
         w,
         e.shield / e.shieldMax,
         s.shHit,
-        s.sh * out,
+        s.sh * out * (1 - 0.35 * (e.w3crowd || 0)),
         s.hitSeed || 0.3,
       );
     }
@@ -4220,6 +4402,8 @@
 
   const DUSTS = [0xf4f8ff, 0xdcc8a0, 0xf0dcb2, 0xe2c096];
   W3.register('enemies', {
+    crowdStep,
+    lane, // where a foe is drawn, relative to its own point
     figOf, // which figure an enemy is drawn with, also for the HUD's pictures
     init(w) {
       W = w;
@@ -4296,7 +4480,9 @@
         const spec = SPEC[type];
         spec.uBody = { value: new T.Vector4(...spec.body) };
         spec.uGait = { value: new T.Vector3(...spec.gait) };
-        const k = (kinds[type] = { n: 0, geo: bake(type) });
+        for (const n of TOLD) spec[n] = { value: null };
+        const none = { body: blank(), hull: blank() },
+          k = (kinds[type] = { n: 0, geo: { near: none, far: none } });
         k.mat = bodyMat(spec);
         k.ink = inkMat(spec);
         k.depth = depthMat(spec);
@@ -4342,8 +4528,10 @@
       for (const t in kinds) {
         const k = kinds[t];
         k.n = 0;
+        if (k.want && !k.made) makeNow(t);
         if (k.want > k.cap) grow(k, Math.max(k.want, k.cap * 2));
       }
+      if (!quiet) crowdStep(enemies, dt);
       if (game.path) {
         for (const e of enemies) if (e.deadAt === undefined) drawOne(e, game, dt, time);
         for (const e of dying) if (now - e.deadAt < (e.deathMs || DEATH_MS)) drawOne(e, game, dt, time);
@@ -4363,7 +4551,7 @@
           }
         }
       }
-      if (!quiet && W.shown) lighten();
+      if (!quiet && W.shown && !W.again && !W.making) lighten();
       SIL.on = false;
       const lod = quiet || W.view.k * W.outPr > 4 ? 'near' : 'far'; // portraits are always drawn from the fine model
       for (const t in kinds) {

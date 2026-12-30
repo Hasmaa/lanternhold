@@ -25,14 +25,14 @@ globalThis.Chart3D = (() => {
       [-58, -28],
       [6, 28],
       [42, -44],
-      [98, 0],
+      [89, 0], // its long name ends before the card
     ],
     TALL = [
       [-34, 98],
       [34, 54],
       [-32, 6],
-      [36, -40],
-      [-14, -92],
+      [50, -40],
+      [-36, -92], // its name is long: far enough to the left to leave the fourth island free
     ];
   const SIZE = [25, 27, 26, 27, 27];
   const C = { active: false, ready: false, ids: IDS, time: 0, boatAt: 0 };
@@ -51,6 +51,7 @@ globalThis.Chart3D = (() => {
     dots,
     rt,
     blooms = [],
+    shadow = null,
     P = {},
     quad,
     qcam,
@@ -102,19 +103,30 @@ globalThis.Chart3D = (() => {
       g.computeVertexNormals();
       return this.put(g, m, at, [H(seed) * 3, H(seed, 1) * 6, 0], r);
     }
-    mesh(side) {
+    // me: { value: (x, z, size, lit) } for an island, which lies under snow until its lantern burns
+    mesh(side, me) {
+      const geo = W.merge(this.g, { flat: false });
+      W.packSoon(geo);
       const o = new T.Mesh(
-        W.merge(this.g, { flat: false }),
+        geo,
         W.mergedMat(
-          side
-            ? { snow: 0, side: 'double', key: 'chart2' }
-            : { snow: 0, key: 'chart', frag: 'diffuseColor.rgb *= .86 + .28 * w3noise(vW3P.xz * 1.3 + vW3P.y);' },
+          me
+            ? { snow: 0, key: 'chartisle', uniforms: { uMe: me }, fragPars: 'uniform vec4 uMe;', frag: COLD }
+            : side
+              ? { snow: 0, side: 'double', key: 'chart2' }
+              : { snow: 0, key: 'chart', frag: 'diffuseColor.rgb *= .86 + .28 * w3noise(vW3P.xz * 1.3 + vW3P.y);' },
         ),
       );
       o.castShadow = o.receiveShadow = true;
       return o;
     }
   }
+  // Snow and cold light. The thaw starts in the middle of the island and runs out to the shore as lit goes from 0 to 1.
+  const COLD = `diffuseColor.rgb *= .86 + .28 * w3noise(vW3P.xz * 1.3 + vW3P.y);
+    float cold = 1. - smoothstep(0., .2, uMe.w * 2.2 - .3 - length(vW3P.xz - uMe.xy) / uMe.z + (w3noise(vW3P.xz * .4) - .5) * .4);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .55, .15)) * vec3(.74, .88, 1.12), cold * .6);
+    w3sn = cold * smoothstep(.34, .66, vW3N.y + (w3noise(vW3P.xz * .55) - .5) * .5);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .91, 1.), w3sn * .94);`;
   const COAST = 128;
   // Radius of the shore of island i at angle a.
   function shore(i, a) {
@@ -656,6 +668,7 @@ globalThis.Chart3D = (() => {
           l.shadow.normalBias = 0.35;
           l.shadow.radius = 1.5;
           Object.assign(l.shadow.camera, { left: -190, right: 190, top: 150, bottom: -150, near: 50, far: 900 });
+          W.leanShadow((shadow = l.shadow));
         } else l.position.set(300, 260, -500);
       } else l = new T.PointLight(0xffffff, 0, 100);
       S.add(l);
@@ -693,9 +706,10 @@ globalThis.Chart3D = (() => {
     isles = LAND.map((fn, i) => {
       const K = new Kit(),
         L = fn(K),
-        g = new T.Group();
-      g.add(K.mesh());
-      g.userData = { lamp: L, k: 1, lit: 0 };
+        g = new T.Group(),
+        me = { value: new T.Vector4(0, 0, SIZE[i], 0) };
+      g.add(K.mesh(false, me));
+      g.userData = { lamp: L, k: 1, lit: 0, me: me.value };
       const f = new Kit();
       f.ball(1, M(0xffb84a, 0.3, 0, 3.2), [0, 0, 0], [1.1, 1.5, 1.1], 16);
       const m = f.mesh();
@@ -902,10 +916,22 @@ globalThis.Chart3D = (() => {
     );
     C.ready = true;
   }
+  // The chart's own pictures take 250 MB on an iPad, so they go as soon as the chart is closed.
+  function release() {
+    for (const r of [rt, ...blooms]) if (r) r.dispose();
+    rt = null;
+    blooms = [];
+  }
   function targets(w, h) {
     if (rt && rt.width === w && rt.height === h) return;
-    for (const r of [rt, ...blooms]) if (r) r.dispose();
-    rt = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples: 4 });
+    release();
+    rt = new T.WebGLRenderTarget(w, h, {
+      // no transparency is read back from it, so 32 bits of light a point do
+      type: T.UnsignedInt101111Type,
+      format: T.RGBFormat,
+      samples: 4,
+      resolveDepthBuffer: false,
+    });
     blooms = [2, 4, 8, 16, 32].map(
       (k) =>
         new T.WebGLRenderTarget(Math.max(2, (w / k) | 0), Math.max(2, (h / k) | 0), {
@@ -952,7 +978,7 @@ globalThis.Chart3D = (() => {
       P.u.uIs.value[i].set(pos[i][0], pos[i][1], SIZE[i], i);
     });
     P.u.uRose.value.set(...(wide ? [-14, -72] : [30, 8]));
-    if (!wide) P.u.uRose.value.set(50, 104);
+    if (!wide) P.u.uRose.value.set(90, 118); // clear of the second island's name
     const o = new T.Object3D();
     let n = 0;
     for (let i = 0; i < N - 1; i++) {
@@ -986,6 +1012,7 @@ globalThis.Chart3D = (() => {
     };
     C.boatAt = o.at === undefined ? st.sel : o.at;
     C.active = true;
+    globalThis.UI3?.rest?.();
     last = 0;
     if (C.ready) {
       layout();
@@ -1103,6 +1130,7 @@ globalThis.Chart3D = (() => {
       d.lit = damp(d.lit, q.lit ? 1 : 0, 1.6, dt);
       d.sel = damp(d.sel || 0, i === st.sel && !st.dive ? 1 : 0, 7, dt);
       u.uSt.value[i].set(1, d.lit, d.sel, 0);
+      d.me.set(pos[i][0], pos[i][1], SIZE[i], d.lit);
       const fl = 0.9 + 0.1 * Math.sin(st.t * 9 + i) * Math.sin(st.t * 5.3 + i * 2);
       d.flame.scale.setScalar(Math.max(0.001, d.lit * fl));
       halos[i].material.uniforms.uA.value = d.lit * fl * 1.3 + (i === 4 ? (1 - fog[i]) * (1 - d.lit) * 0.45 : 0);
@@ -1151,7 +1179,8 @@ globalThis.Chart3D = (() => {
     // camera: the whole chart in the part of the window the card leaves free
     const ins = st.inset,
       ux = 1 - ins.right / w,
-      uy = 1 - ins.bottom / h,
+      top = ins.top || 0, // the bar over an upright chart
+      uy = 1 - (ins.bottom + top) / h,
       tan = Math.tan((cam.fov * Math.PI) / 360),
       ex = st.wide ? 128 : 74,
       ez = st.wide ? 86 : 128,
@@ -1196,7 +1225,7 @@ globalThis.Chart3D = (() => {
     cam.lookAt(tx, ty, tz);
     cam.near = Math.max(5, dist * 0.2);
     cam.far = dist * 4;
-    cam.setViewOffset(w, h, (ins.right / 2) * off, (ins.bottom / 2) * off, w, h);
+    cam.setViewOffset(w, h, (ins.right / 2) * off, ((ins.bottom - top) / 2) * off, w, h);
     cam.updateMatrixWorld();
   }
   function render() {
@@ -1293,7 +1322,13 @@ globalThis.Chart3D = (() => {
         C.dead = true;
       }
     },
-    frame() {},
+    restore() {
+      if (shadow) W.leanShadow(shadow);
+      if (S) S.environment = W.scene.environment;
+    },
+    frame() {
+      if (rt && !C.active) release(); // the world is back on the screen
+    },
   });
   return C;
 })();

@@ -1891,10 +1891,11 @@
         n: 4,
         roots: [52, 55, 57, 60],
         dur: 0.3,
-        lp: 1500,
+        lp: 2000,
         hp: 90,
         pri: 2,
         build(k, r, v) {
+          k.strike({ t: 0.002, mat: 'marimba', f: v.f0 * 2, d: 0.16, tc: 0.0055, pos: v.pos, amp: 0.38 }); // its octave, for small speakers
           k.strike({ t: 0.002, mat: 'marimba', f: v.f0, d: 0.24, tc: 0.0055, pos: v.pos, amp: 0.5, noise: 0.12 }); // a muted bar
           k.strike({ t: 0.002, mat: 'plank', f: v.f0 * 2.02, d: 0.05, tc: 0.004, pos: 0.4, amp: 0.12 });
         },
@@ -1908,6 +1909,7 @@
         lp: 3000,
         hp: 150,
         pri: 0,
+        trim: 3,
         build(k, r, v) {
           const p = 1 + r.j(0.05);
           k.strike({
@@ -2317,11 +2319,11 @@
             tc: 0.0075,
             pos: 0.3,
             cents: 5,
-            amp: 0.4,
+            amp: 0.32,
             noise: 0.08,
             wide: 0.6,
           });
-          k.strike({ t: 0.004, mat: 'log', f: 196, d: 0.14, tc: 0.006, pos: 0.4, amp: 0.2 });
+          k.strike({ t: 0.004, mat: 'log', f: 196, d: 0.14, tc: 0.006, pos: 0.4, amp: 0.13 });
           k.vox({
             t: 0.05,
             dur: 1.7,
@@ -2340,12 +2342,12 @@
           k.strike({
             t: 0.42 + r.j(0.02),
             mat: 'kalimba',
-            f: v.f0 * 1.5,
-            d: 1.1,
+            f: v.f0 * 3,
+            d: 0.9,
             tc: 0.0045,
             pos: 0.4,
             cents: 5,
-            amp: 0.14,
+            amp: 0.27,
             wide: 0.7,
           });
           k.noise({
@@ -2413,7 +2415,8 @@
           });
         },
       },
-      // A life lost: a muted bronze bell with slow beats, and something soft falling.
+      // A life lost: a muted bronze bell with slow beats, and over it two tines falling a fifth onto the key note. The
+      // tines carry it on a phone, whose speaker has nothing of the bell.
       leak: {
         wet: 0.18,
         cat: 'action',
@@ -2435,10 +2438,12 @@
             tc: 0.0065,
             pos: v.pos,
             cents: 5,
-            amp: 0.42,
+            amp: 0.28,
             noise: 0.12,
             wide: 0.45,
           });
+          k.strike({ t: 0.002, mat: 'kalimba', f: f * 3, d: 0.42, tc: 0.0045, pos: 0.4, cents: 3, amp: 0.36 });
+          k.strike({ t: 0.17, mat: 'kalimba', f: f * 2, d: 0.9, tc: 0.0045, pos: 0.4, cents: 4, amp: 0.42, wide: 0.3 });
           k.strike({
             t: 0.004,
             mat: 'skin',
@@ -2448,9 +2453,54 @@
             pos: 0.3,
             bend: 0.3,
             bendT: 0.05,
-            amp: 0.26,
+            amp: 0.2,
           });
           k.noise({ dur: 0.36, amp: 0.2, color: 'pink', a: 0.012, d: 0.28, filters: [['bp', 560, 260, 0.7, 0.25]] });
+        },
+      },
+      // The last lives: three slow notes going down to the key note over two soft beats of a drum. Heard once, when the
+      // keep comes into danger, after the bell of the life that did it.
+      lives_low: {
+        wet: 0.2,
+        cat: 'action',
+        n: 2,
+        roots: [55, 55],
+        snap: 'tonic',
+        dur: 2.1,
+        lp: 2400,
+        hp: 80,
+        pri: 2,
+        width: 0.35,
+        build(k, r, v) {
+          const f = v.f0;
+          [
+            [0.002, 4, 0.34, 0.6],
+            [0.3, 3, 0.36, 0.6],
+            [0.62, 2, 0.44, 1.2],
+          ].forEach(([t, h, amp, d]) => {
+            k.strike({ t, mat: 'kalimba', f: f * h, d, tc: 0.0048, pos: 0.4, cents: 4, amp, wide: 0.3 });
+            k.strike({
+              t: t + 0.003,
+              mat: 'marimba',
+              f: (f * h) / 2,
+              d: d * 0.8,
+              tc: 0.007,
+              pos: v.pos,
+              amp: amp * 0.5,
+            });
+          });
+          for (const t of [0.004, 0.622])
+            k.strike({
+              t,
+              mat: 'skin',
+              f: 118 * (1 + r.j(0.02)),
+              d: 0.24,
+              tc: 0.0085,
+              pos: 0.3,
+              bend: 0.2,
+              bendT: 0.05,
+              amp: 0.24,
+            });
         },
       },
       // Mending: two soft wooden notes, a fifth apart, under a warm breath.

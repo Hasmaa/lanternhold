@@ -415,6 +415,7 @@ W3.register(
       GN = 64,
       crowd = new Float32Array(GN * GN),
       blaze = new Float32Array(GN * GN); // blaze: the same marks, remembered longer, as smoke and sparks outlive the hit
+    const packed = new Float32Array(GN * GN); // where foes stand close together (e.w3crowd), whether they are being hit or not
     let fight = false;
     const cellAt = (x, y) => (Math.floor(y / CELL) & (GN - 1)) * GN + (Math.floor(x / CELL) & (GN - 1));
     const share = (x, y) => 1 / (1 + 0.75 * Math.max(0, crowd[cellAt(x, y)] - 1.5));
@@ -430,7 +431,7 @@ W3.register(
           blaze[c] += a;
         }
     }
-    function stepCrowd(dt) {
+    function stepCrowd(dt, foes) {
       const k = Math.exp(-dt / 0.4),
         k2 = Math.exp(-dt / 1.5);
       let m = 0;
@@ -438,11 +439,30 @@ W3.register(
         crowd[i] *= k;
         if ((blaze[i] *= k2) > m) m = blaze[i];
       }
-      W.fig.thick.value = guard(m);
+      W.fig.thick.value = Math.max(guard(m), 0.75 * (W.fig.pack || 0));
+      packed.fill(0);
+      // A boss is the clearest thing on the screen: from the first hit on, all light and every sprite give way to his body.
+      for (const e of foes)
+        if (e.boss && e.hp > 0) {
+          W.fig.thick.value = Math.max(W.fig.thick.value, 0.85 * clamp01(m / 1.5));
+          foeAt(e, F1);
+          for (let j = -(e.w3h || 60) * 0.866 - 2 * CELL; j <= 2 * CELL; j += CELL)
+            for (let i = -4 * CELL; i <= 4 * CELL; i += CELL) packed[cellAt(F1.x + i, F1.y + j)] = 1.25;
+        }
+      for (const e of foes)
+        if (e.w3crowd > 0.02 && e.hp > 0) {
+          foeAt(e, F1);
+          for (let j = -42; j <= 12; j += CELL)
+            for (let i = -CELL; i <= CELL; i += CELL) {
+              const c = cellAt(F1.x + i, F1.y + j);
+              if (e.w3crowd > packed[c]) packed[c] = e.w3crowd;
+            }
+        }
     }
     // How much a sprite here gives way to the bodies behind it (see clear() in the shader): nothing for one or two towers. This
     // holds for the nova and the meteor too, so they keep their full show and only the figures inside stay clear.
     const guard = (v) => clamp01((v - 3) / 4);
+    const yields = (c) => Math.max(guard(blaze[c]), 0.75 * packed[c]);
     // One sprite. w and h are half sizes in px, rot turns +x towards +y (down). gain multiplies the colour (HDR).
     function put(b, type, x, y, w, h, rot, seed, k, hex, gain, alpha, add, m = 0) {
       if (b.n >= b.cap || alpha <= 0.003) return;
@@ -466,7 +486,7 @@ W3.register(
       d[i + 9] = LUT[(hex >> 8) & 255] * gain;
       d[i + 10] = LUT[hex & 255] * gain;
       d[i + 11] = alpha;
-      d[i + 12] = add * 0.5 + (b === air ? Math.round(31 * guard(blaze[cellAt(x, y)])) : 0);
+      d[i + 12] = add * 0.5 + (b === air ? Math.round(31 * yields(cellAt(x, y))) : 0);
       d[i + 13] = m;
       d[i + 14] = D;
       d[i + 15] = BIAS;
@@ -563,7 +583,7 @@ W3.register(
           d[o + 12] = add;
           d[o + 13] = pt[i + 5];
           d[o + 14] = lit;
-          d[o + 15] = flat ? 0 : guard(blaze[cellAt(x, y)]);
+          d[o + 15] = flat ? 0 : yields(cellAt(x, y));
         }
         if (j) {
           const e = b.idx,
@@ -849,6 +869,15 @@ W3.register(
         d.smoke = hot > 0.5 && i % 3 === 0 ? 0.03 : 0;
       }
     }
+    // One of them, thrown on purpose: speeds in px/s, vy along the ground on the screen.
+    function lump(x, y, z, vx, vy, vz, size, hex, hot, ms) {
+      const d = Object.assign(addDebris(), { x, y, z, vx, vy, vz, size, hex, hot, life: ms, max: ms });
+      d.rx = rnd(TAU);
+      d.ry = rnd(TAU);
+      d.sx = rnd(-9, 9);
+      d.sy = rnd(-9, 9);
+      return d;
+    }
     function stepDebris(dt) {
       let n = 0;
       for (let i = debris.length - 1; i >= 0; i--) {
@@ -976,7 +1005,22 @@ W3.register(
     // Ice that grows out of the ground, stands and bursts: { x, y (tiles), a, h, w, tilt, t0, out }.
     const SPIKES = 360,
       ice = [];
-    let spikes, bergs, arrows, balls, tmpO, tmpV, tmpD, tmpQ, UP, RIGHT, tmpC;
+    let spikes,
+      bergs,
+      arrows,
+      balls,
+      rockets,
+      kegs,
+      falcons,
+      tmpA,
+      tmpO,
+      tmpV,
+      tmpD,
+      tmpQ,
+      UP,
+      RIGHT,
+      tmpC,
+      flyers = [];
     function spike(x, y, a, h, w, tilt, wait, hold) {
       if (ice.length < SPIKES) ice.push({ x, y, a, h, w, tilt, t0: now + wait, out: now + wait + hold, done: false });
     }
@@ -1505,6 +1549,7 @@ W3.register(
       if (s.mg === 'fire') flames(x, y, 3, 2, 1500, 5);
     }
     const landed = (s) => {
+      if (s.kind === 'archer' && s.m4 && s.br === 'C') return; // a falcon does not stay in the ground
       if (s.kind === 'archer') stick(s);
       else if (K.landed) K.landed(s);
     };
@@ -1539,7 +1584,7 @@ W3.register(
       }
     }
     function drawShots(dt) {
-      balls.count = bergs.count = arrows.count = 0;
+      for (const m of flyers) m.count = 0;
       drawStuck();
       for (let i = shots.length - 1; i >= 0; i--) {
         const s = shots[i],
@@ -1562,7 +1607,7 @@ W3.register(
           landed(s);
         }
       }
-      for (const m of [balls, bergs, arrows]) {
+      for (const m of flyers) {
         m.visible = m.count > 0;
         if (m.count) {
           m.instanceMatrix.needsUpdate = true;
@@ -1601,7 +1646,9 @@ W3.register(
                   : s.br === 'B'
                     ? 0xb8f0d0
                     : s.br === 'C'
-                      ? 0xd8c0ff
+                      ? s.m4
+                        ? 0xffc040
+                        : 0xd8c0ff
                       : 0xf6f2dc;
         s.hex = s.crit ? 0xffc860 : elite ? 0xffe0a0 : 0xffffff;
         trail(
@@ -1622,8 +1669,12 @@ W3.register(
           trail(s, Math.max(0, k - 0.5 + off * 0.5), k, 10, 0.5, 2 + s.lv * 0.4, LINE, hex, 1.9, a, 0.4);
         if (k < 1) {
           const z = s.big * (1.25 + s.lv * 0.06) * (s.crit ? 1.2 : 1) * (s.m4 && s.br !== 'B' ? 1.3 : 1);
-          flyMesh(arrows, s, k, RIGHT, [z, z, z]);
-          if (arrows.count) arrows.setColorAt(arrows.count - 1, tmpC.set(s.hex));
+          if (s.m4 && s.br === 'C')
+            flyMesh(falcons, s, k, RIGHT, [3.5, 3.5, 3.5]); // The Hunt sends a golden falcon
+          else {
+            flyMesh(arrows, s, k, RIGHT, [z, z, z]);
+            if (arrows.count) arrows.setColorAt(arrows.count - 1, tmpC.set(s.hex));
+          }
           along(s, k, P1);
           if (elite || s.mg || s.crit)
             put(
@@ -1664,7 +1715,11 @@ W3.register(
         rend(SMOKE, s.seed, 0xcfc6bc, 0.95, 0, clamp01(1.25 - age / 640));
         if (k < 1) {
           trail(s, Math.max(0, k - 0.24), k - 0.03, 8, 0.6, 2.8 * big, STREAM, 0xffffff, 1, 0.7, 0.4, 0.8);
-          flyMesh(balls, s, k, RIGHT, [4.7 * big, 4.7 * big, 4.7 * big]);
+          if (s.br === 'B' && s.lv > 2) flyMesh(rockets, s, k, RIGHT, [3.3 * big, 3.3 * big, 3.3 * big]);
+          else if (s.br === 'C') {
+            const w = s.seed * 6 + t * 0.012; // a keg turns over as it flies
+            flyMesh(kegs, s, k, tmpA.set(Math.cos(w), Math.sin(w), 0), [4 * big, 4 * big, 4 * big]);
+          } else flyMesh(balls, s, k, RIGHT, [4.7 * big, 4.7 * big, 4.7 * big]);
           along(s, k, P1);
           put(air, GLOW, P1.x - s.dx * 5, P1.y - P1.z, 12 * big, 12 * big, 0, 0, 0, 0xff7a24, 1.3, 0.45, 1);
           if (s.mg) accentTrail(s, k);
@@ -2280,11 +2335,13 @@ W3.register(
     // on the ground; then comes one crisp burst.
     const BUILT = 660,
       REBUILT = 800;
+    // Towers move on real time and the effects on the game's clock: what must meet a landing waits with the towers.
+    const soon = (s, fn) => (W.feel && W.feel.after ? W.feel.after(s, fn) : after(s * 1000, fn));
     const top = (t) => Math.min(130, (W.towerHeight ? W.towerHeight(t.key, t.nodes || NO_LIST) : 70) * 0.866);
     const stands = (t) => !scene.towers || scene.towers.includes(t); // it may be sold before it is finished
     function build(t, x, y) {
       chips(x, y, 2, 6, 80, 0x9a8260);
-      after(BUILT, () => {
+      soon(BUILT / 1000, () => {
         if (!stands(t)) return;
         ring(x, y, 34, 0xffd890, 1.1, 320, 0.5);
         twinkles(x, y, 20, 40, 8, 0xffd890, 520, 1.8);
@@ -2321,7 +2378,7 @@ W3.register(
         p.size = p.end = rnd(1.8, 3);
         p.gain = 1.8;
       });
-      after(REBUILT, () => {
+      soon(REBUILT / 1000, () => {
         if (!stands(t)) return;
         const z = top(t);
         finish(x, y, z, hex, tier);
@@ -2386,8 +2443,9 @@ W3.register(
       twinkles(x, y, 18, 50, 16, 0xffd050, 900, 2);
       after(120, () => ring(x, y, 30, 0xffcf5a, 1.1, 420, 0.4));
     }
-    // The second tower lets go of its element: it streams low into the first while that one rebuilds itself, and when the last
-    // part lands the two elements rise round it as one double helix.
+    // The second tower jumps into the first (feel.leaps, towers.js) and its element streams after it; where it lands both flare up.
+    const FUSED = 0.5, // seconds until the second tower lands in the first (feel.js)
+      FUSE_BURST = { fire: 1, frost: 1, lightning: 1, cannon: 1 };
     function merge(a, b) {
       const p = at(a),
         q = at(b),
@@ -2411,7 +2469,7 @@ W3.register(
             o.y = lerp(q.sy, p.sy, e) + Math.sin(w) * r * 0.5;
             o.z = lerp(28, 5, e) + Math.sin(u * Math.PI) * 10;
           },
-          REBUILT - 60 + i * 15,
+          FUSED * 1000 - 60 + i * 15,
           0.42,
           3,
           i % 2 ? cb : hb,
@@ -2420,31 +2478,22 @@ W3.register(
           { pts: 26, look: b.key === 'frost' ? ICE : LINE },
         );
       }
-      sigil(p.sx, p.sy, 46, ha, 6, 2600, 1.6);
-      sigil(p.sx, p.sy, 31, hb, 3, 2400, 1.6, 160);
+      sigil(p.sx, p.sy, 40, hb, 4, 1100, 1.3);
       light(q.sx, q.sy, 40, hb, 0.5, 420, true);
-      after(REBUILT, () => {
+      soon(FUSED, () => {
         if (!stands(a)) return;
         const x = p.sx,
           y = p.sy,
           z = top(a);
-        finish(x, y, z, hb, 3);
-        rays(x, y, 28, 84, ha, 1.5, 480, -14);
-        glow(x, y, 30, 44, hb, 1.1, 360, GLOW, -14);
-        ring(x, y, 72, ha, 1.6, 640, 0.8);
-        ring(x, y, 52, hb, 1.6, 560, 0.5, 110);
-        pillar(x, y, 27, z * 0.8, hb, 900, 1.1);
-        dustRing(x, y, 38, 12, 0xcfc4d8, 0.3);
-        for (let i = 0; i < 4; i++)
-          comet(helix(x, y, 27, z + 26, 1.7, (i * Math.PI) / 2), 860, 0.5, 2.6, i % 2 ? ha : hb, 2, (i >> 1) * 80, {
-            pts: 32,
-          });
-        twinkles(x, y, 30, z + 20, 18, ha, 1100, 2);
-        twinkles(x, y, 30, z + 10, 18, hb, 1000, 2);
-        sparks(x, y, 20, 22, 200, hb, 2.2);
-        light(x, y, 44, hb, 0.6, 560, true);
-        accentHit(b.key === 'fire' || b.key === 'frost' || b.key === 'lightning' ? b.key : 'archer', x, y + 4, 1);
-        W.pulse(0.04);
+        ring(x, y, 72, ha, 1.6, 520, 0.8);
+        ring(x, y, 52, hb, 1.6, 460, 0.5, 90);
+        rays(x, y, z * 0.6, 70, hb, 1.5, 380, -14);
+        dustRing(x, y, 44, 16, 0xcfc4d8, 0.45);
+        for (let i = 0; i < 2; i++)
+          comet(helix(x, y, 27, z + 16, 1.2, i * Math.PI), 560, 0.5, 2.6, i % 2 ? ha : hb, 1.8, 0, { pts: 24 });
+        sparks(x, y, z * 0.7, 18, 190, hb, 2.2);
+        light(x, y, 44, hb, 0.6, 420, true);
+        accentHit(FUSE_BURST[b.key] ? b.key : 'archer', x, y + 4, 1.6);
       });
     }
 
@@ -2730,6 +2779,64 @@ W3.register(
       arrows = dynamic(new T.InstancedMesh(W.merge(ag), W.mergedMat({ snow: 0 }), 150));
       for (let i = 0; i < 150; i++) arrows.setColorAt(i, tmpC.set(0xffffff));
       arrows.instanceColor.setUsage(T.DynamicDrawUsage);
+      // What the last towers of some paths send off instead of an arrow or a ball. All point along +x, about 1 unit thick.
+      const missile = (fill) => {
+        const g = new T.Group(),
+          add = (geo, m, x, y = 0, z = 0, rz = 0, rx = 0, sc = null) => {
+            const o = new T.Mesh(geo, m);
+            o.position.set(x, y, z);
+            o.rotation.set(rx, 0, rz, 'XYZ');
+            if (sc) o.scale.set(...sc);
+            g.add(o);
+          };
+        fill(add);
+        const q = dynamic(new T.InstancedMesh(W.merge(g), arrows.material, 24));
+        for (let i = 0; i < 24; i++) q.setColorAt(i, tmpC.set(0xffffff));
+        return q;
+      };
+      const R90 = -Math.PI / 2,
+        red = W.mat(0xd8322c, 0.5),
+        cream = W.mat(0xfff0d0, 0.6),
+        gold = W.mat(0xffb932, 0.3, 0.6),
+        plank = W.mat(0xa8683a, 0.75),
+        hoop = W.mat(0x3a3f4a, 0.4, 0.7);
+      rockets = missile((add) => {
+        add(new T.CylinderGeometry(1, 1, 4.4, 10), red, 0, 0, 0, R90);
+        add(new T.CylinderGeometry(1.08, 1.08, 0.7, 10), cream, 1, 0, 0, R90);
+        add(new T.ConeGeometry(1.25, 2.4, 10), cream, 3.3, 0, 0, R90);
+        add(new T.CylinderGeometry(0.75, 1.05, 0.8, 10), gold, -2.5, 0, 0, R90);
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * TAU + 0.4;
+          add(new T.BoxGeometry(1.9, 1.7, 0.22), gold, -1.9, Math.cos(a) * 1.5, Math.sin(a) * 1.5, 0, a);
+        }
+      });
+      kegs = missile((add) => {
+        add(new T.CylinderGeometry(1, 0.8, 1.5, 12), plank, 0.75, 0, 0, R90);
+        add(new T.CylinderGeometry(0.8, 1, 1.5, 12), plank, -0.75, 0, 0, R90);
+        for (const x of [-1.15, 0, 1.15])
+          add(new T.CylinderGeometry(x ? 0.95 : 1.06, x ? 0.95 : 1.06, 0.26, 12), x ? hoop : red, x, 0, 0, R90);
+        add(new T.CylinderGeometry(0.1, 0.1, 0.9, 5), cream, 1.8, 0, 0, R90);
+      });
+      falcons = missile((add) => {
+        const body = W.mat(0xf0a828, 0.5, 0.3, 0.25),
+          dark = W.mat(0x9a5a1c, 0.7),
+          ball = new T.IcosahedronGeometry(1, 1);
+        add(ball, body, 0, 0, 0, 0, 0, [3.4, 1.1, 1.1]);
+        add(ball, cream, 2.7, 0.3, 0, 0, 0, [1.1, 0.85, 0.85]);
+        add(new T.ConeGeometry(0.4, 1.3, 5), gold, 4.2, 0.1, 0, R90);
+        add(new T.BoxGeometry(2.6, 0.25, 1.6), dark, -3.9, 0, 0);
+        for (const e of [-1, 1])
+          for (let i = 0; i < 4; i++)
+            add(
+              new T.BoxGeometry(4.6 - i * 0.5, 0.24, 1),
+              i % 2 ? dark : body,
+              -0.9 - i * 1.15,
+              0.5,
+              e * (1.4 + i * 1.05),
+              0,
+              e * 0.22,
+            );
+      });
       balls = dynamic(
         new T.InstancedMesh(
           new T.IcosahedronGeometry(1, 3),
@@ -2741,6 +2848,7 @@ W3.register(
           40,
         ),
       );
+      flyers = [balls, bergs, arrows, rockets, kegs, falcons];
     }
     function onAbility(ev) {
       if (ev.phase === 'cast' && ev.kind === 'meteor') {
@@ -3209,11 +3317,12 @@ W3.register(
         const px = F1.x,
           py = F1.y,
           r = e.def.r,
-          sd = (e.phase || 1) * 0.13;
+          sd = (e.phase || 1) * 0.13,
+          low = e.boss ? 0.45 : 1 - 0.45 * (e.w3crowd || 0); // foes in a pack share one blaze: each has lower flames and less glow
         if (burn) {
           D = py - 9;
           for (let i = 0; i < 3; i++) {
-            const s = r * (1.5 + 0.25 * i);
+            const s = r * (1.5 + 0.25 * i) * low;
             put(
               air,
               FLAME,
@@ -3231,8 +3340,8 @@ W3.register(
             );
           }
           D = NONE;
-          put(ground, GLOW, px, py, r * 3, r * 3, 0, 0, 0, 0xff6a1c, 1, 0.35, 0.9);
-          if (Math.random() < dt * 9) {
+          put(ground, GLOW, px, py, r * 3, r * 3, 0, 0, 0, 0xff6a1c, 1, 0.35 * low * low, 0.9);
+          if (Math.random() < dt * 9 * low) {
             const q = spawn(GLOW, px + rnd(-r, r), py, rnd(r, r * 2.4), 0xff8a30, rnd(400, 900));
             q.vz = rnd(22, 56);
             q.size = rnd(1.1, 1.9);
@@ -3242,7 +3351,7 @@ W3.register(
             q.sway = 4;
           }
         }
-        if (cold && Math.random() < dt * 5) flakes(px, py, r, r * 2, 1, 800, 2.6);
+        if (cold && Math.random() < dt * 5 * low) flakes(px, py, r, r * 2, 1, 800, 2.6);
       }
     }
 
@@ -3304,7 +3413,7 @@ W3.register(
       float board(vec2 w) { return smoothstep(.55, 1.25, length((w - vec2(${mid.sx.toFixed(1)}, ${mid.sy.toFixed(1)})) / vec2(440., 225.))); }
       void main() { vP = position.xy * 2.; vS = aS; vA = 1.; vec2 c, o; ${motion}
         gl_Position = vec4((c + o - uView.xy) / (uView.zw * .5) * vec2(1., -1.), ${onGround ? 'gz(c + o) - .008' : '0.'}, 1.); }`,
-            fragmentShader: `${W.GLSL} uniform vec3 uA, uB; uniform float uAmt, uMode, uFigOn; uniform sampler2D uFig; varying vec2 vP; varying vec4 vS; varying float vA;
+            fragmentShader: `${W.GLSL} uniform vec3 uA, uB; uniform float uAmt, uMode, uFigOn; uniform sampler2D uFig, uMask; float mask(vec2 t) { return texture2D(uMask, (t + ${W.M}.) / vec2(${W.COLS + 2 * W.M}., ${W.ROWS + 2 * W.M}.)).r; } varying vec2 vP; varying vec4 vS; varying float vA;
       void main() { float r = length(vP), a = 0., add = 0.; vec3 c = uA; ${frag} a *= vA; if (a < .003) discard; gl_FragColor = vec4(c * a, a * (1. - add)); }`,
           }),
         ),
@@ -3323,8 +3432,9 @@ W3.register(
         'fog',
         34,
         58,
-        'c = wrap(aS.xy * uBox + uOff * (.5 + aS.z)); o = vP * mix(vec2(210., 62.), vec2(380., 120.), aS.w); vA = uAmt;',
-        'float n = w3fbm(vP * vec2(2.2, 1.1) + vS.xy * 40. + uTime * vec2(.05, .02)); a = smoothstep(1., .15, r) * smoothstep(.25, .75, n) * .26; c = mix(uA, uB, clamp(.5 + vP.y * .5, 0., 1.)); if (uFigOn > .5 && texelFetch(uFig, ivec2(gl_FragCoord.xy), 0).a > 0.) a *= .4;',
+        'c = wrap(aS.xy * uBox + uOff * (.5 + aS.z)); o = vP * mix(vec2(210., 62.), vec2(380., 120.), aS.w); vA = uAmt; vS.zw = tile(c + o);',
+        // Banks with clear air between them. They part over the road, and the side that faces the sun is warm.
+        'float n = w3fbm(vP * vec2(2.2, 1.1) + vS.xy * 40. + uTime * vec2(.05, .02)); a = smoothstep(1., .15, r) * smoothstep(.40, .70, n) * .34; float road = max(mask(vS.zw), .9 * max(max(mask(vS.zw + vec2(.9, 0.)), mask(vS.zw - vec2(.9, 0.))), max(mask(vS.zw + vec2(0., .9)), mask(vS.zw - vec2(0., .9))))); a *= 1. - .72 * road; c = mix(uA, uB, clamp(.5 - vP.x * .35 + vP.y * .3 + (n - .5) * .8, 0., 1.)); if (uFigOn > .5 && texelFetch(uFig, ivec2(gl_FragCoord.xy), 0).a > 0.) a *= .4;',
         true,
       );
       // Heat shimmer: wavering bright threads that rise off the land.
@@ -3439,7 +3549,7 @@ W3.register(
         wx[l].u.uA.value.setRGB(...a);
         wx[l].u.uB.value.setRGB(...(b || a));
       };
-      c('fog', [0.5, 0.57, 0.72], [0.72, 0.77, 0.88]);
+      c('fog', [0.4, 0.45, 0.68], [0.92, 0.84, 0.8]);
       c('rain', [0.62, 0.74, 0.98]);
       c('splash', [0.7, 0.82, 1]);
       c('ripple', [0.62, 0.74, 0.95]);
@@ -3772,6 +3882,12 @@ W3.register(
             );
         });
       },
+      // A shell that bounces on: the same shell again, from where it struck, in a lower arc.
+      'td:skip': ({ t, shot }) => {
+        const p = proj(shot.x0, shot.y0),
+          s = launch(t, shot.target, 0, shot.flight, shot, { x: p.sx, y: p.sy, z: 5 });
+        s.h = 26;
+      },
       'td:impact': (ev) => {
         if (ev && ev.t) impactFx(ev);
       },
@@ -3954,8 +4070,8 @@ W3.register(
         upgrade(t, p.sx, p.sy);
       },
       'td:merge': ({ a, b }) => merge(a, b),
-      'td:waveClear': ({ flawless, final }) => {
-        if (roadEnd()) waveClear(flawless, final);
+      'td:waveClear': ({ flawless, final, called }) => {
+        if (!called && roadEnd()) waveClear(flawless, final);
       },
       'td:end': (ev) => {
         if (!roadEnd()) return;
@@ -4088,6 +4204,7 @@ W3.register(
         launch(HEAVY, e, 0, ms, gold ? { crit: true } : null, { x, y: y + 6, z: z + 6 }, 2.3);
       },
       shatter,
+      lump,
       decal,
       spike,
       icePatch,
@@ -4145,6 +4262,7 @@ W3.register(
         tmpO = new T.Object3D();
         tmpO.rotation.order = 'YXZ';
         tmpV = new T.Vector3();
+        tmpA = new T.Vector3();
         tmpD = new T.Vector3();
         tmpC = new T.Color();
         UP = new T.Vector3(0, 1, 0);
@@ -4192,7 +4310,7 @@ W3.register(
         now += gd * 1000;
         gt.value = (now / 1000) % 600;
         busy *= Math.exp(-gd / 0.45);
-        stepCrowd(gd);
+        stepCrowd(gd, game.enemies || NO_LIST);
         stepTimers();
         drawDecals(gd);
         drawSigns();

@@ -8,7 +8,7 @@ class IsoMenu extends Phaser.Scene {
   }
 
   // still: the window was resized, so the title comes back at its new size without its entrance.
-  create({ still, to, sail, mode } = {}) {
+  create({ still, to, sail, pick, thaw, mode } = {}) {
     if (this.sys) this.sys.settings.data = {}; // Phaser keeps restart data; the next visit gets its entrance again
     OX = Math.round(LW / 2 - 72);
     UIK.fresh(this);
@@ -42,7 +42,9 @@ class IsoMenu extends Phaser.Scene {
     };
     this.revealed = false;
     if (this.live) {
-      UI3.image(this, 'title', cx, midY(106)).setDepth(3);
+      const low = LH < 500;
+      const name = UI3.image(this, 'title', cx, low ? 54 : midY(106)).setDepth(3);
+      if (low) name.setScale(name.scaleX * 0.72);
       Object.assign(UI3.cells.title, { text: 'LANTERNHOLD', still: still || to === 'chart' });
       if (!to) UI3.when('title', () => this.reveal(still ? 0 : 150));
       this.time.delayedCall(6000, () => {
@@ -58,7 +60,7 @@ class IsoMenu extends Phaser.Scene {
       if (TitleUI.scene === this) TitleUI.scene = null;
     });
     if (to === 'chart') {
-      ChartUI.open({ sail, mode, arrive: true });
+      ChartUI.open({ sail, pick, thaw, mode, arrive: true });
       Shell.arrive(900);
     }
   }

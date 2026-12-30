@@ -24,7 +24,7 @@ const FOE_ANSWERS = {
   boss: ['fire', 'archer'],
 };
 const ELEMENT_WORD = {
-  phys: 'arrows and shot',
+  phys: 'arrows and shells',
   ice: 'frost',
   fire: 'fire',
   lightning: 'lightning',
@@ -55,7 +55,7 @@ UIK.phaseWord = (kind, e) => {
   return {
     summon: she ? 'She calls for help' : 'He calls for help',
     enrage: she ? 'She is enraged' : 'He is enraged',
-    rain: 'The sky opens',
+    rain: 'She calls the rain',
   }[kind];
 };
 UIK.foeText = (type) => (globalThis.ENEMY_TRAITS && ENEMY_TRAITS[type]) || '';
@@ -85,7 +85,7 @@ UIK.waveRoads = (queue, roads = 1) => {
 UIK.foeResists = (def) => {
   const weak = [],
     strong = [];
-  if (def.armor > 0.04) strong.push(`${Math.round(def.armor * 100)}% of arrows and shot`);
+  if (def.armor > 0.04) strong.push(`${Math.round(def.armor * 100)}% of arrows and shells`);
   for (const k in def.resist || {}) {
     const v = def.resist[k];
     if (v > 1.01) weak.push(ELEMENT_WORD[k] || k);
@@ -94,6 +94,14 @@ UIK.foeResists = (def) => {
   if (def.slowResist > 0) strong.push('slows');
   return { weak, strong };
 };
+
+const BOSS_SIGNS = [
+  // icon, colour, whether he has it now
+  ['flame', 0xc2461c, (e, n) => !!e.burn && e.burn.until > n],
+  ['frost', 0x2f7fb8, (e, n) => e.slowUntil > n],
+  ['bolt', 0x7a5ac8, (e, n) => e.scUntil > n],
+  ['thorn', 0x4f8a2c, (e, n) => (!!e.poison && e.poison.stacks > 0 && e.poison.until > n) || e.rootUntil > n],
+];
 
 Object.assign(IsoGame.prototype, {
   // A foe's face on a small dark round, d across: the real 3D foe, photographed once, or a medal in its colour.
@@ -176,6 +184,7 @@ Object.assign(IsoGame.prototype, {
     this.fcBox = null;
     this.fcKey = '';
     this.bossUI = null;
+    this.bossGone = null; // the bar on its way out
     this.foeCard = null;
     this.foeTip = null;
     this.tipFoe = null;
@@ -186,14 +195,21 @@ Object.assign(IsoGame.prototype, {
     this.metFoes = new Set();
     this.fcKey = '';
     this.listen('td:waveStart', (p) => {
-      for (const type of this.newFoes(p.wave)) this.foeQueue.push(type);
+      for (const type of this.newFoes(p.wave)) {
+        if (p.wave === 1 && this.firstRun) continue; // Wren tells whose army it is instead (saga.js)
+        // Somebody has a word on every foe that comes for the first time: it stands on the card, not in a bubble beside it.
+        const say =
+          this.live && this.saga?.speaks && Story.fresh('foe', { foe: type }) && SagaLink.say('foe', { foe: type });
+        this.foeQueue.push({ type, lines: (say && say.lines) || null });
+      }
     });
     this.listen('td:bossCast', (p) => {
-      this.bossCast = { e: p.e, spell: p.spell, ms: p.ms || 1200, at: this.gameTime };
+      this.bossCast = { e: p.e, spell: p.spell, ms: p.ms || 1200, at: this.gameTime, line: p.answer && p.answer.line };
     });
+    this.initBossTell?.();
     this.listen('td:bossSpell', (p) => {
       if (this.bossCast && this.bossCast.e === p.e) this.bossCast = null;
-      if (p.fizzled && this.bossUI && this.bossUI.e === p.e) this.bossNote('Spell broken');
+      if (p.fizzled && !p.broken && this.bossUI && this.bossUI.e === p.e) this.bossNote('Attack failed');
     });
     this.listen('td:bossPhase', (p) => {
       if (this.bossUI && this.bossUI.e === p.e) {
@@ -205,12 +221,16 @@ Object.assign(IsoGame.prototype, {
       if (p.weather) this.showMsg(`The weather turns: ${p.weather.name}`, 1600);
     });
   },
-  // The foes of wave w that this run has not met.
+  // Whether the player has ever met this foe.
+  foeKnown(type) {
+    return !!globalThis.Profile?.get().seen.foes?.[type];
+  },
+  // The foes of wave w that the player has never met.
   newFoes(w) {
     const def = this.waveDef(w),
       out = [];
     for (const t of (def && def.newTypes) || [])
-      if (t !== 'boss' && !this.metFoes.has(t)) {
+      if (t !== 'boss' && !this.metFoes.has(t) && !this.foeKnown(t)) {
         this.metFoes.add(t);
         out.push(t);
       }
@@ -220,7 +240,7 @@ Object.assign(IsoGame.prototype, {
   // ---------- forecast ----------
   // Under the status bar: the next wave's name, season, weather and foes; while a wave runs, one slim line about it.
   refreshForecast() {
-    const running = this.waveActive,
+    const running = this.waveActive && !this.canCall(), // once the next wave can be called, the card shows that one
       w = running ? this.wave : this.wave + 1,
       roads = (this.path.lanes || [0]).length;
     let threat = '';
@@ -231,7 +251,10 @@ Object.assign(IsoGame.prototype, {
       for (const q of this.queue) n[(q.lane | 0) % roads] += q.n || 1;
       threat = n.join();
     }
-    const key = this.over || w > TOTAL_WAVES ? 'none' : [running, w, threat, this.weather.name, roads].join('|');
+    const key =
+      this.over || w > TOTAL_WAVES || this.newcomer?.()
+        ? 'none'
+        : [running, w, threat, this.weather.name, roads, this.dareOn].join('|');
     if (key === this.fcKey) return;
     const fresh = (this.fcKey || '').split('|').slice(0, 2).join() !== key.split('|').slice(0, 2).join();
     this.fcKey = key;
@@ -241,12 +264,13 @@ Object.assign(IsoGame.prototype, {
       this.showHint(null);
     }
     this.uiRect('forecast', 0, 0, 0, 0);
+    this.uiRect('dare', 0, 0, 0, 0);
     const def = key === 'none' ? null : this.waveDef(w);
     if (!def) return;
     const box = (this.fcBox = this.late(this.add.container(0, 0).setDepth(655))),
       W = 250,
-      X = 12,
-      Y = HUD_H,
+      X = UPRIGHT ? 6 : 12,
+      Y = 56,
       put = (o) => {
         box.add(o);
         return o;
@@ -264,13 +288,23 @@ Object.assign(IsoGame.prototype, {
           .setOrigin(0)
           .setInteractive(),
       );
-      z.on('pointerover', () =>
-        this.showHint(`${SEASON_WORD[season]}, ${wx.name}\n${WEATHER_SHORT[wx.name] || wx.desc || ''}`, x, y - 13, 26),
-      );
+      z.on('pointerover', () => this.showHint(`${SEASON_WORD[season]}, ${wx.name}\n${wx.desc || ''}`, x, y - 13, 26));
       z.on('pointerout', () => this.showHint(null));
     };
+    // Saltmarsh: the wave that floods the sandbanks says so. Cinderpeak: the one in which the vents burst. The Throne: the one in
+    // which the lights go out, which looks like more than it is.
+    const wet = highTide(w) ? 'tide' : erupts(w) ? 'vent' : darkens(w) ? 'plinth' : '';
+    const flood = (y) => {
+      put(this.add.circle(X + 17, y, 4, GROUND_KINDS[wet].color));
+      const [s, color] = {
+        tide: ['High tide: no shooting from sandbanks', '#9fe6f2'],
+        vent: ['Eruption: hot vents burn foes near them', '#ffb27a'],
+        plinth: ['Dark for 5 seconds: towers still shoot', '#cdb8ff'],
+      }[wet];
+      this.fitText(txt(X + 27, y, s, 12, { bold: true, color, origin: [0, 0.5] }), W - 38);
+    };
     if (running) {
-      const H = 30 + (threat ? 18 : 0);
+      const H = 30 + (threat ? 18 : 0) + (wet ? 18 : 0);
       put(UIK.wood(this, X, Y, W, H, 11, { rivets: false }, 0));
       const t = txt(X + 12, Y + 15, def.name, 13, { bold: true, origin: [0, 0.5] });
       this.fitText(t, W - 54);
@@ -282,6 +316,7 @@ Object.assign(IsoGame.prototype, {
           put(this.add.circle(x, Y + 36, 4, LANE_INK[i % 3]));
           txt(x + 9, Y + 36, `${UIK.roadNames(this.path)[i]}: ${n}`, 12, { color: UI.sub, origin: [0, 0.5] });
         });
+      if (wet) flood(Y + H - 13);
       this.uiRect('forecast', X, Y, W, H);
       if (fresh) this.enter(box, -6, 200);
       return;
@@ -302,18 +337,23 @@ Object.assign(IsoGame.prototype, {
     chip.setPosition(X + W - 12, Y + 14);
     weather(X + W - 23, Y + 33);
     let y = Y + 50;
-    lists.forEach((i) => {
-      const list = all[i];
+    // Two short roads stand side by side, each under its name.
+    const half = lists.length === 2 && lists.every((i) => all[i].length <= 2) ? W / 2 - 4 : 0,
+      top = y;
+    lists.forEach((i, at) => {
+      const list = all[i],
+        X0 = X + at * half;
+      if (half) y = top;
       if (roads > 1) {
-        put(this.add.circle(X + 17, y + 6, 4, LANE_INK[i % 3]));
-        txt(X + 26, y + 6, UIK.roadNames(this.path)[i], 11, { color: UI.sub, origin: [0, 0.5] });
+        put(this.add.circle(X0 + 17, y + 6, 4, LANE_INK[i % 3]));
+        txt(X0 + 26, y + 6, UIK.roadNames(this.path)[i], 11, { color: UI.sub, origin: [0, 0.5] });
         y += 21;
       }
       list.forEach((f, i) => {
-        const cx = X + 28 + (i % per) * pitch,
+        const cx = X0 + 28 + (i % per) * pitch,
           cy = y + 19 + Math.floor(i / per) * 52;
         this.foeFace(box, f.type, cx, cy, d, f.boss);
-        const tag = f.boss ? 'BOSS' : f.elite ? 'CHIEF' : this.isNew(def, f.type) ? 'NEW' : '';
+        const tag = f.boss ? 'BOSS' : f.elite ? 'CHAMPION' : this.isNew(def, f.type) ? 'NEW' : '';
         if (tag) {
           const t = UIK.text(this, cx, cy - 17, tag, 9, {
               bold: true,
@@ -361,6 +401,10 @@ Object.assign(IsoGame.prototype, {
     });
     const line = txt(X + 12, y + 3, def.line || '', 12, { color: UI.sub, wrap: W - 24, leading: 1 });
     let H = y - Y + (def.line ? (Number(line.height) || 30) + 12 : 6);
+    if (wet) {
+      flood(Y + H + 5);
+      H += 22;
+    }
     const best = this.inHand((def.answers || []).map((a) => a.tower).filter((t) => TOWERS[t])).slice(0, 3);
     if (best.length) {
       txt(X + 12, Y + H + 7, 'Good here', 12, { bold: true, color: UI.accent, origin: [0, 0.5] });
@@ -378,6 +422,8 @@ Object.assign(IsoGame.prototype, {
       });
       H += 26;
     }
+    const dare = this.dareFor(w);
+    if (dare) H += this.dareRow(box, dare, X, Y + H, W);
     box.addAt(UIK.wood(this, X, Y, W, Math.ceil(H), 12, { rivets: false }, 0), 0);
     this.uiRect('forecast', X, Y, W, H);
     if (fresh) this.enter(box, -8, 260);
@@ -388,7 +434,7 @@ Object.assign(IsoGame.prototype, {
     return list.filter((t) => own.includes(t));
   },
   isNew(def, type) {
-    return !!(def.newTypes && def.newTypes.includes(type) && type !== 'boss');
+    return !!(def.newTypes && def.newTypes.includes(type) && type !== 'boss' && !this.foeKnown(type));
   },
   // Shrinks a one-line text until it fits, never below 10 px.
   fitText(t, w) {
@@ -414,7 +460,7 @@ Object.assign(IsoGame.prototype, {
 
   // ---------- a new foe ----------
   // A paper card at the right edge the first time a foe walks in. It waits its turn, leaves by itself, and a click sends it off.
-  showFoeCard(type) {
+  showFoeCard({ type, lines }) {
     const P = UIK.PAPER,
       W = 288,
       box = this.late(this.add.container(0, 0).setDepth(728)),
@@ -425,7 +471,8 @@ Object.assign(IsoGame.prototype, {
       txt = (x, y, s, size, o) => put(UIK.text(this, x, y, s, size, o));
     txt(84, 12, 'New foe', 12, { bold: true, color: P.accent });
     this.fitText(txt(84, 26, UIK.foeName(type), 18, { bold: true, color: P.ink }), W - 96);
-    const t = txt(84, 50, UIK.foeText(type), 12, { color: P.ink, wrap: W - 98, leading: 1 }),
+    const words = lines ? lines.map((l) => `${l.name}: ${l.text}`).join('\n') : UIK.foeText(type),
+      t = txt(84, 50, words, 12, { color: P.ink, wrap: W - 98, leading: 1 }),
       y = Math.max(92, 58 + (Number(t.height) || 30)),
       a = this.inHand(UIK.foeAnswers(type)).slice(0, 3);
     if (a.length) txt(14, y + 13, 'Beaten by', 12, { bold: true, color: P.sub, origin: [0, 0.5] });
@@ -444,21 +491,27 @@ Object.assign(IsoGame.prototype, {
     z.on('pointerdown', () => this.hideFoeCard());
     box.setPosition(px, py);
     this.uiRect('foe', px, py, W, H);
-    this.foeCard = { box, px, W, H, py, until: this.time.now + 8000 };
+    const read = 2600 + 330 * words.split(/\s+/).length; // a short line leaves sooner
+    this.foeCard = { type, box, px, W, H, py, until: this.time.now + Math.min(8000, Math.max(4500, read)) };
     if (this.tweens && !this.reduced()) {
       box.setX(px + 60).setAlpha(0);
       this.tweens.add({ targets: box, x: px, alpha: 1, duration: 320, ease: 'Cubic.easeOut' });
     }
   },
-  // The card stands under the boss bar when the two would meet.
+  // The card stands under the boss bar when the two would meet, and on an upright phone under the card of the next wave.
   foeCardY(px) {
-    const b = this.bossUI;
-    return HUD_H + 6 + (b && b.on && b.X + b.W + 8 > px ? b.h + 32 : 0);
+    const b = this.bossUI,
+      f = UPRIGHT && this.uiRects.forecast;
+    return Math.max(
+      HUD_H + 6 + (b && b.on && b.X + b.W + 8 > px ? b.h + 32 : 0),
+      f && !f.off && f.x + f.w + 8 > px ? f.y + f.h + 8 : 0,
+    );
   },
   placeFoeCard() {
     const c = this.foeCard;
     if (!c) return;
-    if (c.box.visible === !!this.boonOpen) c.box.setVisible(!this.boonOpen); // out of sight while gifts are on the table
+    const away = !!this.boonOpen || (UPRIGHT && !!(this.tp && this.tp.tower)); // while gifts are on the table, or the sheet of a tower
+    if (c.box.visible === away) c.box.setVisible(!away);
     const y = this.foeCardY(c.px);
     if (y === c.py) return;
     c.py = y;
@@ -474,13 +527,30 @@ Object.assign(IsoGame.prototype, {
     this.drop(c.box, 200, -8);
   },
 
+  // While a boss is on the road he has the screen: a card about another foe waits until he is gone.
+  bossHere() {
+    return this.enemies.some((e) => e.boss && e.hp > 0 && !e.leaked);
+  },
+
   // ---------- boss bar ----------
   // Name, health with a notch for every phase, and the spell he is winding up with the time left to answer it.
+  // It stands in the middle, or beside the wave card (12 to 262) where the window is too narrow for that. On a phone on its side
+  // the middle is where he walks: there it hangs in the corner on the right, over the sea.
+  bossBarPlace() {
+    if (!UPRIGHT && LH < 600) return { x: LW - 362, w: 350, h: 46 };
+    const w = Math.min(470, UPRIGHT ? LW - 16 : LW - 2 * 276 < 290 ? LW - 286 : LW - 2 * 276),
+      x = Math.round((LW - w) / 2);
+    return { x: UPRIGHT ? x : Math.max(274, x), w, h: 46 };
+  },
+  // The boards of the bar, painted before the first boss or chief comes.
+  bossPictures() {
+    const { w, h } = this.bossBarPlace(),
+      board = (H, r, rim) => () => UIK.woodKey(this, w, H, r, { rivets: false, rim });
+    return [board(h, 13, 0xd8683a), board(h, 13, 0xc8933f), board(27, 9, 0xd8683a)];
+  },
   buildBossBar(e) {
-    const W = Math.round(Math.min(470, Math.max(290, LW - 2 * 276))),
-      X = Math.round((LW - W) / 2),
+    const { x: X, w: W, h: H } = this.bossBarPlace(),
       Y = HUD_H + 2,
-      H = 46,
       B = globalThis.BOSSES && e.boss && BOSSES[e.boss.id];
     const box = this.late(this.add.container(0, 0).setDepth(716)),
       put = (o) => {
@@ -490,13 +560,18 @@ Object.assign(IsoGame.prototype, {
     put(UIK.wood(this, X, Y, W, H, 13, { rivets: false, rim: e.boss ? 0xd8683a : 0xc8933f }, 0));
     this.foeFace(box, e.type, X + 25, Y + H / 2, 36, e.boss);
     const name = put(
-      UIK.text(this, X + 52, Y + 14, e.title || (B && B.name) || UIK.foeName(e.type), 14, {
+      UIK.text(this, X + 52, Y + 14, e.title || (B && B.name) || UIK.foeName(e.type), UPRIGHT ? 16 : 14, {
         bold: true,
         color: '#ffd9b0',
         origin: [0, 0.5],
       }),
     );
-    this.fitText(name, W - 190);
+    this.fitText(name, W - (W < 360 ? 170 : 190));
+    // What clings to him, one small sign for each kind: on his body the effects stay low.
+    const signs = BOSS_SIGNS.map(([icon, tone, has]) => ({
+      has,
+      pic: put(this.add.image(0, Y + 14, UIK.medal(this, icon, 17, tone)).setScale(1 / (1.5 * PX))).setVisible(false),
+    }));
     const hp = put(UIK.text(this, X + W - 14, Y + 14, '', 12, { bold: true, color: UI.sub, origin: [1, 0.5] }));
     const g = put(this.add.graphics()),
       cast = put(UIK.text(this, X + 14, Y + H + 13, '', 13, { bold: true, color: '#ffe0c0', origin: [0, 0.5] })),
@@ -507,7 +582,27 @@ Object.assign(IsoGame.prototype, {
     let ticks = B ? B.phases.slice(1).map((p) => p.at) : [];
     if (!B && e.boss) ticks = [e.boss.summon && e.boss.summon.at, e.boss.enrage && e.boss.enrage.at].filter(Boolean);
     if (e.boss && e.boss.lesser) ticks = [];
-    this.bossUI = { on: true, e, box, g, cg, cast, castBack, hp, ticks, X, Y, W, h: H, key: '', shown: 1, flash: 0 };
+    this.bossUI = {
+      on: true,
+      e,
+      box,
+      g,
+      cg,
+      cast,
+      castBack,
+      hp,
+      ticks,
+      X,
+      Y,
+      W,
+      h: H,
+      key: '',
+      shown: 1,
+      flash: 0,
+      signs,
+      signX: X + 52 + (Number(name.width) || 0) + 17,
+      signKey: '',
+    };
     this.uiRect('boss', X, Y, W, H);
     this.enter(box, -14, 300);
     this.layoutToasts();
@@ -525,7 +620,8 @@ Object.assign(IsoGame.prototype, {
     for (const q of this.enemies)
       if ((q.boss || q.elite) && q.hp > 0 && !q.leaked && q.travel >= 0 && (!e || (q.boss && !e.boss))) e = q;
     if (b && (b.e !== e || this.over)) {
-      this.drop(b.box, 260, -10);
+      this.drop(b.box, this.boonOpen ? 0 : 260, -10);
+      this.bossGone = b.box;
       this.bossUI = b = null;
       this.uiRect('boss', 0, 0, 0, 0);
       this.layoutToasts();
@@ -570,34 +666,51 @@ Object.assign(IsoGame.prototype, {
         b.hp.setText(s);
       }
     }
-    // The spell bar: from td:bossCast, or from the foe's own cast record.
-    const c = this.bossCast && this.bossCast.e === e ? this.bossCast : null,
+    const signKey = b.signs.map((s) => (s.has(e, this.gameTime) ? 1 : 0)).join('');
+    if (signKey !== b.signKey) {
+      b.signKey = signKey;
+      let sx = b.signX;
+      b.signs.forEach((s, i) => {
+        s.pic.setVisible(signKey[i] === '1').setX(sx);
+        if (signKey[i] === '1') sx += 20;
+      });
+    }
+    // The spell bar, from td:bossCast: what he is about to do and what breaks it. Broken, it counts down his stagger in gold.
+    const open = e.staggerUntil > this.gameTime && this.stagger && this.stagger.e === e ? this.stagger : null,
+      c = open || (this.bossCast && this.bossCast.e === e ? this.bossCast : null),
       left = c ? 1 - (this.gameTime - c.at) / c.ms : 0,
       on = left > 0;
-    if (on !== b.casting || (on && b.spell !== c.spell)) {
+    if (on !== b.casting || (on && b.spell !== c)) {
       b.casting = on;
-      b.spell = on ? c.spell : '';
+      b.spell = on ? c : null;
       b.castBack.setVisible(on);
       b.cast.setVisible(on);
       if (!on) b.cg.clear();
       this.layoutToasts();
       if (on) {
         const S = globalThis.BOSS_SPELLS && BOSS_SPELLS[c.spell];
-        b.cast.setFontSize(13).setText(`${(S && S.name) || UIK.capital(c.spell)}${S && S.text ? ': ' + S.text : ''}`);
-        this.fitText(b.cast, b.W - 28);
-        if ((Number(b.cast.width) || 0) > b.W - 28)
-          b.cast.setFontSize(13).setText((S && S.name) || UIK.capital(c.spell));
+        const name = (S && S.name) || UIK.capital(c.spell),
+          more = c.line ? handWords(c.line) : S && S.text,
+          words = open
+            ? [`Attack broken: takes ${Math.round((STAGGER.mul - 1) * 100)}% more damage`]
+            : [`${name}: ${more}`, more, name];
+        b.cast.setColor(open ? '#ffe08a' : '#ffe0c0');
+        for (const w of words) {
+          b.cast.setFontSize(13).setText(w);
+          this.fitText(b.cast, b.W - 28);
+          if ((Number(b.cast.width) || 0) <= b.W - 28) break;
+        }
       }
     }
     if (on) {
-      const cw = Math.round((b.W - 20) * (1 - left));
+      const cw = Math.round((b.W - 20) * (open ? left : 1 - left));
       if (b.cw !== cw) {
         b.cw = cw;
         b.cg
           .clear()
           .fillStyle(0x0c0704, 0.7)
           .fillRoundedRect(b.X + 10, b.Y + b.h + 24, b.W - 20, 2.5, 1.2)
-          .fillStyle(0xff9a4a, 1)
+          .fillStyle(open ? 0xffd34d : 0xff9a4a, 1)
           .fillRoundedRect(b.X + 10, b.Y + b.h + 24, Math.max(3, cw), 2.5, 1.2);
       }
     }
@@ -716,29 +829,43 @@ Object.assign(IsoGame.prototype, {
     let x = at.x + 24 * at.k,
       y = at.y - t.h - 10;
     if (x + t.w > LW - 8) x = at.x - 24 * at.k - t.w;
+    x = Math.max(8, x);
     y = Phaser.Math.Clamp(y, HUD_H + 6, this.dock.y - t.h - 8);
     t.box.setPosition(Math.round(x * PX) / PX, Math.round(y * PX) / PX);
   },
 
   stepWaveUI(dt) {
     if (this.settling > 0) this.settling--;
-    if (!(this.settling > 3)) this.refreshForecast();
+    if (!(this.settling > 3) && !(this.deal && this.deal.length)) this.refreshForecast();
     if (this.fcBox) {
       // the upgrade panel may lie over the forecast: then it steps aside
       const f = this.uiRects.forecast,
         t = this.tp && this.tp.tower ? this.uiRects.tower : null,
-        show = !this.boonOpen && !(t && f && t.x < f.x + f.w && t.y < f.y + f.h);
+        hand = UPRIGHT && (!this.waveActive || this.canCall()) && (t || this.building || this.aimingAt()), // there the map needs the room
+        show = !this.boonOpen && !hand && !(t && f && t.x < f.x + f.w && t.y < f.y + f.h);
       if (this.fcBox.visible !== show) this.fcBox.setVisible(show);
       if (f) f.off = !show; // and its corner of the map takes clicks again
+      const c = this.foeCard,
+        low = UPRIGHT && f ? (show ? f.y + f.h : 0) + (c && c.box.visible ? c.py + c.H : 0) : 0;
+      if (low !== this.toastsLow) {
+        this.toastsLow = low; // upright, the notices hang below these two
+        this.layoutToasts();
+      }
     }
     this.stepBossBar(dt);
+    this.stepBossTell?.(dt);
     this.placeFoeCard();
     this.stepFoeTip();
-    if (this.foeCard && (this.time.now > this.foeCard.until || this.over)) this.hideFoeCard();
+    // Upright, its place is the road: it goes as soon as the card of the next wave opens above it.
+    const full = UPRIGHT && this.waveActive && this.canCall();
+    if (full) this.foeQueue.length = 0;
+    if (this.foeCard && (this.time.now > this.foeCard.until || this.over || full)) this.hideFoeCard();
     if (
       !this.foeCard &&
       this.foeQueue &&
       this.foeQueue.length &&
+      !this.bossHere() &&
+      !this.banner &&
       !this.uiBusy() &&
       !(this.tp && this.tp.tower && LW < 1000)
     )

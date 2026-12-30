@@ -256,6 +256,7 @@ W3.fxParts.push(
     // The front reaches things one by one: towers catch the light, hidden foes stand out for a moment.
     function stepDawn(game, dt) {
       const now = K.now();
+      if (game.dawnMore > 0) dawn.until = Math.max(dawn.until, now + game.dawnUntil - game.gameTime); // kills keep it up (Long Morning)
       if (now > dawn.until && now > dawn.t0 + dawn.ms) return;
       const u = Math.min(1, (now - dawn.t0) / dawn.ms),
         front = (1 - Math.pow(1 - u, 1.35)) * dawn.R;
@@ -472,7 +473,7 @@ W3.fxParts.push(
         const at = t && isFinite(t.x) ? t : isFinite(ev.x) ? ev : ev.e;
         if (at && isFinite(at.x)) {
           const p = proj(at.x, at.y);
-          fn(p.sx, p.sy);
+          fn(p.sx, p.sy, t);
         }
       }
     }
@@ -481,11 +482,12 @@ W3.fxParts.push(
         s = styleOf(e),
         ms = Math.max(200, ev.ms || 1000),
         R = sizeOf(ev),
-        add = (x, y, r, small) => {
+        add = (x, y, r, small, t) => {
           if (casts.length < 48)
             casts.push({
               small: !!small,
               e,
+              t, // the tower it is meant for, if it has one
               spell: ev.spell,
               x,
               y,
@@ -497,7 +499,7 @@ W3.fxParts.push(
               seed: Math.random(),
             });
         };
-      spots(ev, (x, y) => add(x, y, R));
+      spots(ev, (x, y, t) => add(x, y, R, false, t));
       if (ev.radius > 8)
         for (const t of K.scene().towers || NO) {
           const p = proj(t.x, t.y);
@@ -813,6 +815,36 @@ W3.fxParts.push(
       },
       entangle(c, k, x, y, R, n, a) {
         put(ground, K.ROOTS, x, y, R * 1.15, R * 1.15, 0, c.seed, 0.1 + 0.9 * k, 0x5a7a34, 1, a, 0);
+        // The root runs over the ground from her feet to the tower, so everyone sees whose it is.
+        const f = K.foeAt(c.e, Q),
+          dx = x - f.x,
+          dy = y - f.y,
+          m = Math.max(3, Math.ceil(Math.hypot(dx, dy * 2) / 17)),
+          run = Math.min(1, k * 1.7) * m;
+        for (let i = 1; i < m; i++) {
+          const g = clamp01(run - i);
+          if (g <= 0) break;
+          const w = Math.sin(i * 1.9 + c.seed * 9) * 5;
+          put(
+            ground,
+            K.ROOTS,
+            f.x + (dx * i) / m,
+            f.y + (dy * i) / m + w * 0.5,
+            15 * g,
+            15 * g,
+            0,
+            i * 0.37 + c.seed,
+            g,
+            0x6f9440,
+            1.15,
+            a,
+            0,
+          );
+          if (n > 0 && i + 1 > run) {
+            K.vine(f.x + (dx * i) / m, f.y + (dy * i) / m, rnd(TAU), 9, 0, 420, 0, 0, 160);
+            K.shatter(f.x + (dx * i) / m, f.y + (dy * i) / m, 1, 1, 70, 2, K.EARTH(), 0, 700, 1.4);
+          }
+        }
         if (n > 0 && Math.random() < 0.3) {
           const w = rnd(TAU);
           K.vine(x + Math.cos(w) * R * 0.8, y + Math.sin(w) * R * 0.4, rnd(TAU), 10 + 12 * k, 0, 260, 0, 0, 200);
@@ -910,7 +942,8 @@ W3.fxParts.push(
         const c = casts[i],
           t = now - c.t0,
           k = Math.min(1, t / c.ms);
-        if (!c.gone && ((c.e && c.e.hp <= 0) || t > c.ms + 260)) c.gone = now; // he fell before it was done
+        const cut = c.t && c.e.cast && c.e.cast.cut.includes(c.t); // the player freed this tower
+        if (!c.gone && (cut || (c.e && c.e.hp <= 0) || t > c.ms + 260)) c.gone = now; // he fell before it was done
         const a = c.gone ? 1 - (now - c.gone) / 220 : Math.min(1, t / 140);
         if (c.gone && a <= 0) {
           casts.splice(i, 1);
@@ -930,6 +963,77 @@ W3.fxParts.push(
           wind(c, k, c.x, c.y, c.R, n, a);
         }
       }
+    }
+    // A staggered boss: gold stars reel round his head, and a gold ring on the ground runs out with the time he stays open.
+    function drawStagger(game) {
+      const gt = game.gameTime || 0,
+        now = K.now();
+      for (const e of game.enemies || NO) {
+        if (!(e.staggerUntil > gt) || e.hp <= 0 || !e.def) continue;
+        const left = (e.staggerUntil - gt) / STAGGER.ms,
+          a = Math.min(1, left * 8),
+          z = (e.w3h ? e.w3h * 0.8 : 70) + 6;
+        K.foeAt(e, P);
+        const x = P.x,
+          y = P.y,
+          R = 34 + 42 * left;
+        put(ground, K.RING, x, y, R, R, 0, 0.3, 0.2, 0xffc840, 1.6, 0.85 * a, 0.5);
+        put(ground, K.GLOW, x, y, 70, 70, 0, 0, 0, 0xffb030, 1.1, 0.4 * a, 1);
+        for (let i = 0; i < 5; i++) {
+          const w = (i / 5) * TAU + now * 0.0042,
+            s = Math.sin(w),
+            r = 11 + 2 * s;
+          K.at(y + 12 * s + 4);
+          put(
+            air,
+            K.EMBLEM,
+            x + Math.cos(w) * 34,
+            y - z + s * 11,
+            r,
+            r,
+            now * 0.003 + i,
+            0.3,
+            K.E_STAR,
+            0xffd040,
+            1.9,
+            a,
+            0.3,
+            0.2,
+          );
+        }
+        K.at();
+      }
+    }
+    // His spell breaks: the light he had gathered flies apart.
+    function broken({ e }) {
+      if (!e || !e.def) return;
+      const p = K.foeAt(e, P),
+        x = p.x,
+        y = p.y,
+        z = K.chest(e),
+        [h1, h2] = hues(e);
+      K.ring(x, y, 150, 0xffd050, 2, 620, 0.9);
+      K.ring(x, y, 96, 0xffffff, 1.6, 420, 0.5, 60);
+      K.rays(x, y, z, 120, 0xffd860, 2, 560, -10);
+      K.glow(x, y, z, 62, 0xfff0c0, 2, 260, K.FLARE, 10);
+      K.shatter(x, y, z, 26, 230, 4, h1, -0.3, 1300);
+      K.shatter(x, y, z, 14, 180, 3.4, h2, -0.3, 1300);
+      K.sparks(x, y, z, 34, 280, 0xffd860, 2.6);
+      K.twinkles(x, y, 46, 70, 18, 0xffe9a0, 1200, 2);
+      K.dustRing(x, y, 58, 20, W.season === 0 ? 0xe4eaf4 : 0xb8a27a, 0.45);
+      K.light(x, y, 50, 0xffd070, 1.1, 620, true);
+      W.pulse(0.05);
+    }
+    // Roots cut from a tower.
+    function cutLoose({ t }) {
+      if (!t) return;
+      const p = proj(t.x, t.y),
+        x = p.sx,
+        y = p.sy;
+      K.leaves(x, y, 18, 12, 110, 0x9ad050);
+      K.shatter(x, y, 10, 10, 150, 2.8, 0x6f8a3c, 0, 900, 1.4);
+      K.ring(x, y, 36, 0xd8ff90, 1.6, 340, 0.7);
+      K.glow(x, y, 20, 22, 0xe8ffb0, 1.6, 220, K.FLARE, 8);
     }
     // A silenced tower sits under a dark star in the colour of what silenced it: violet dark and hexes, dripping water,
     // smoke, or roots that hold it.
@@ -1016,7 +1120,9 @@ W3.fxParts.push(
       K.rays(x, y, 50, 90, h1, 1.6, 800, -20);
       K.twinkles(x, y, 34, 100, 22, h2, 1300, 2.1);
       K.light(x, y, 60, h1, 1, 800, true);
-      for (const t of (g.towers || NO).slice(0, 60)) {
+      // To the towers the gift works on; to all of them when it is not about towers.
+      const on = b && g.boonTouches ? g.boonTouches(b) : NO;
+      for (const t of (on.length ? on : g.towers || NO).slice(0, 60)) {
         const q = proj(t.x, t.y),
           d = Math.hypot(q.sx - x, (q.sy - y) * 2),
           ms = 420 + d * 0.9,
@@ -1047,95 +1153,75 @@ W3.fxParts.push(
         });
       }
     }
-    // A mastery: the sky opens over the tower. The tower rebuilds itself for 800 ms, so the show waits for its last part.
+    // A last upgrade: the new tower falls from the sky (towers.js) and strikes the ground. What flies up tells which tower it is.
+    // It waits on real time, so it meets the landing at any game speed. All of it is over 1.5 seconds after the click.
     const crowned = new WeakMap();
-    const parade = { t0: -1e9, n: 0 }; // at most three full ceremonies in a second and a half: many at once would drown the island in gold
-    function smallMastery(t) {
-      K.pj(t.x, t.y, P);
-      const x = P.x,
-        y = P.y,
-        hex = K.EL[t.key] || (t.def ? t.def.color : 0xffc850);
-      K.sigil(x, y, 40, 0xffc040, 7, 1900, 1.3);
-      K.after(300 + parade.n * 60, () => {
-        if (!K.stands(t)) return;
-        const z = K.top(t);
-        K.ring(x, y, 46, hex, 1.4, 520, 0.6);
-        K.glow(x, y, z, 20, 0xffc850, 1.6, 340, K.FLARE, 8);
-        K.sparks(x, y, z, 8, 110, 0xffd060, 2);
-        K.twinkles(x, y, 18, z + 14, 7, 0xffe090, 1000, 1.8);
-      });
+    const BURST = {
+      archer(x, y) {
+        leaflets(x, y, [0xffd060, 0xf4f0d0, 0x9fd070]);
+      },
+      cannon(x, y) {
+        K.fireball(x, y, 3, 12, 26, 0x5e534e, 620);
+        K.shatter(x, y, 4, 12, 190, 3, K.EARTH(), 0, 1000, 1.5);
+      },
+      frost(x, y) {
+        K.icePatch(x, y, 12, 32, 30, 420);
+        K.shatter(x, y, 6, 12, 170, 2.8, 0x9fd8ff, -0.35, 800);
+      },
+      fire(x, y) {
+        K.flames(x, y, 34, 12, 750, 15);
+      },
+      lightning(x, y) {
+        K.crawl(x, y, 54, 9, 0xe0b8ff, 520);
+        K.crawl(x, y, 34, 6, 0xffe070, 420);
+      },
+      thorn(x, y) {
+        leaflets(x, y, [0xff9ac8, 0xffd0e4, 0x8fd06a]);
+      },
+      beacon(x, y) {
+        K.coins(x, y, 26, 14, 120);
+      },
+    };
+    // Leaves and petals thrown up all round, that sail down again.
+    function leaflets(x, y, colours) {
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * TAU + rnd(0.2),
+          v = rnd(60, 130),
+          p = spawn(
+            K.LEAFLET,
+            x + Math.cos(a) * 16,
+            y + Math.sin(a) * 8,
+            rnd(4, 30),
+            colours[i % colours.length],
+            rnd(600, 900),
+          );
+        p.vx = Math.cos(a) * v;
+        p.vy = Math.sin(a) * v * 0.5;
+        p.vz = rnd(70, 150);
+        p.g = 200;
+        p.drag = 1.6;
+        p.size = p.end = rnd(3.4, 5);
+        p.spin = rnd(-8, 8);
+      }
     }
+    const soon = (s, fn) => (W.feel && W.feel.after ? W.feel.after(s, fn) : K.after(s * 1000, fn));
     function mastery(t) {
       const now = K.now();
       if (!t || (crowned.has(t) && Math.abs(now - crowned.get(t)) < 400)) return;
       crowned.set(t, now);
-      if (now - parade.t0 > 1500 || now < parade.t0) {
-        parade.t0 = now;
-        parade.n = 0;
-      }
-      if (++parade.n > 3) return smallMastery(t);
-      K.pj(t.x, t.y, P);
-      const x = P.x,
-        y = P.y,
-        hex = K.EL[t.key] || (t.def ? t.def.color : 0xffc850),
-        gold = 0xffc040;
-      K.sigil(x, y, 58, gold, 7, 3000, 1.7);
-      K.sigil(x, y, 38, hex, 4, 2800, 1.7, 180);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * TAU;
-        K.comet(
-          (u, o) => {
-            const r = 84 * (1 - u * u) + 6,
-              w = a + u * 2.2;
-            o.x = x + Math.cos(w) * r;
-            o.y = y + Math.sin(w) * r * 0.5;
-            o.z = 3 + 40 * u * u;
-          },
-          780,
-          0.42,
-          2.4,
-          i % 2 ? gold : hex,
-          1.9,
-          (i % 4) * 24,
-          { pts: 16 },
-        );
-      } // light is drawn in from all round
-      K.after(800, () => {
+      const p = K.pj(t.x, t.y, P),
+        x = p.x,
+        y = p.y,
+        hex = K.EL[t.key] || (t.def ? t.def.color : 0xffc850);
+      K.sigil(x, y, 46, 0xffc040, 5, 1000, 1.2); // where it will land
+      soon((W.feel && W.feel.CROWNED) || 0.7, () => {
         if (!K.stands(t)) return;
-        const z = K.top(t);
-        K.finish(x, y, z, hex, 4);
-        K.pillar(x, y, 34, 190, gold, 2400, 1.6);
-        K.pillar(x, y, 20, 150, hex, 2000, 1.5, 120);
-        K.rays(x, y, z, 110, gold, 1.7, 800, -16);
-        K.rays(x, y, z, 66, hex, 1.7, 1000, -16);
-        K.ring(x, y, 104, gold, 1.7, 820, 0.9);
-        K.ring(x, y, 74, hex, 1.6, 700, 0.6, 120);
-        K.dustRing(x, y, 46, 14, W.season === 0 ? 0xe4eaf4 : 0xd8c8a0, 0.35);
-        for (let i = 0; i < 6; i++)
-          K.comet(K.helix(x, y, 30, z + 40, 1.6, (i / 6) * TAU), 1000, 0.5, 2.8, i % 2 ? hex : gold, 2, i * 40, {
-            pts: 30,
-          });
-        for (let i = 0; i < 9; i++) {
-          const a = (i / 9) * TAU;
-          K.comet(
-            (u, o) => {
-              const r = 20 + 8 * u;
-              o.x = x + Math.cos(a + u * 2) * r;
-              o.y = y + Math.sin(a + u * 2) * r * 0.5;
-              o.z = z + 14 - 5 * u * u;
-            },
-            900,
-            0.22,
-            2,
-            gold,
-            2,
-            260,
-            { pts: 10 },
-          );
-        } // a crown of sparks settles on it
-        K.twinkles(x, y, 34, z + 40, 30, 0xffe090, 1500, 2.1);
-        K.light(x, y, z * 0.7, hex, 1.1, 900, true);
-        W.pulse(0.05);
+        K.dustRing(x, y, 58, 26, W.season === 0 ? 0xe4eaf4 : 0xd8c8a0, 0.6);
+        K.ring(x, y, 92, 0xffc040, 1.5, 460, 0.9);
+        K.shatter(x, y, 3, 9, 150, 2.6, K.EARTH(), 0, 900, 1.3);
+        (BURST[t.key] || BURST.archer)(x, y);
+        K.light(x, y, 40, hex, 0.8, 420, true);
+        soon(0.3, () => K.stands(t) && K.sparks(x, y, K.top(t) + 10, 12, 120, 0xffd060, 2));
       });
     }
     // A rank: one gold star for each, they circle the tower's head and drop to its foot.
@@ -1526,6 +1612,7 @@ W3.fxParts.push(
         drawFlats();
         drawCasts(dt);
         drawSilenced(game, dt);
+        drawStagger(game);
         stepDawn(game, dt);
         drawBanners(game);
         drawGloom(dt);
@@ -1565,9 +1652,12 @@ W3.fxParts.push(
         'td:bossCast': castStart,
         'td:bossSpell': strike,
         'td:bossPhase': phase,
+        'td:bossBreak': broken,
+        'td:cut': cutLoose,
         'td:boon': boon,
         'td:mastery': ({ t }) => mastery(t),
         'td:rank': rank,
+        'td:champion': ({ t }) => rank({ t, rank: 3 }),
         'td:slowmo': lastKill,
         'td:hexCast': ({ e, t, ms }) => {
           // a sapper winds up: a dark star over the tower it has picked, fed from its hands

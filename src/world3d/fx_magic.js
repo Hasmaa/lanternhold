@@ -165,9 +165,16 @@ W3.fxParts.push(
       for (let i = 0; i < 260; i++) flowerMesh.setColorAt(i, K.tmpC.set(0xffffff));
       flowerMesh.instanceColor.setUsage(T.DynamicDrawUsage);
     }
+    const LORD = { x: 0, y: 0 };
     // One vine at a screen ground point. a: the way it curls, in tile space. flower: petal colour or 0.
     function vine(x, y, a, h, wait, hold, look = 0, flower = 0, grow = 380) {
       if (vines.length >= VMAX) return;
+      // At a boss's feet a vine stays below his knees, whoever it is for: grown to his height it would hide him.
+      for (const e of (W.game && W.game.enemies) || NO)
+        if (e.boss && e.hp > 0 && h > 15) {
+          const q = K.foeAt(e, LORD);
+          if (Math.abs(q.x - x) < 60 && y - q.y < 70 && y - q.y > -40) h = 15 + (h - 15) * 0.08;
+        }
       const v = vineFree.pop() || {};
       v.x = x;
       v.y = y;
@@ -967,7 +974,14 @@ W3.fxParts.push(
         x = p.x,
         y = p.y,
         z = e && e.def ? K.chest(e) : 12,
-        now = K.now();
+        now = K.now(),
+        lord = e && e.boss && e.hp > 0;
+      if (lord) {
+        // many towers set off the same one over and over on a boss: it is shown once in a while
+        const seen = e.fxReact || (e.fxReact = {});
+        if (now - (seen[kind] ?? -1e9) < 2600) return;
+        seen[kind] = now;
+      }
       react += 1;
       const q = Math.max(0.35, 1 / (1 + 0.16 * Math.max(0, react - 2)));
       if (!r) {
@@ -1005,10 +1019,14 @@ W3.fxParts.push(
         const u = Math.min(1, t / 130),
           pop = 1 + 1.7 * Math.pow(u - 1, 3) + 0.7 * Math.pow(u - 1, 2),
           r = (25 + s.z * 0.42 + (s.n - 1) * 5) * Math.max(0.05, pop) * (1 + 0.12 * m) * (1 - 0.46 * packed),
-          y = s.y - s.z - 2 - packed * (s.z + 13);
+          lord = s.foe && s.foe.boss,
+          y = s.y - (lord ? 20 : s.z) - 2 - (lord ? 0 : packed * (s.z + 13));
         K.at(s.y - 7);
-        put(air, K.GLOW, s.x, y, r * 1.1, r * 1.1, 0, 0, 0, 0x140c1c, 1, 0.42 * (1 - m), 0);
-        put(air, K.EMBLEM, s.x, y, r, r, 0, s.seed, s.e, s.hex, 1.5, 1, 0.12, m);
+        // on a boss a small one beside him, never on his chest
+        const x = lord ? s.x + (s.seed < 0.5 ? -1 : 1) * (s.foe.def.r * 1.6 + 16) : s.x,
+          w = lord ? r * 0.5 : r;
+        put(air, K.GLOW, x, y, w * 1.1, w * 1.1, 0, 0, 0, 0x140c1c, 1, 0.42 * (1 - m), 0);
+        put(air, K.EMBLEM, x, y, w, w, 0, s.seed, s.e, s.hex, 1.5, 1, 0.12, m);
         K.at();
       }
     }
@@ -1127,11 +1145,26 @@ W3.fxParts.push(
         const p = K.foeAt(e, F),
           x = p.x,
           y = p.y,
-          r = e.def.r;
+          r = e.def.r,
+          low = e.boss ? 0.4 : 1 - 0.45 * (e.w3crowd || 0); // a pack shares one cloud, a boss wears it at his feet
         if (sick) {
-          put(ground, K.GLOW, x, y, r * 2, r * 2, 0, 0, 0, 0x78c828, 1, 0.26 + 0.06 * Math.min(4, stacks), 0.7);
-          if (Math.random() < dt * (2 + Math.min(5, stacks) * 1.6)) {
-            const q = spawn(K.RING, x + rnd(-r, r), y, rnd(r * 0.5, r * 2), 0x9ae83c, rnd(420, 760));
+          put(
+            ground,
+            K.GLOW,
+            x,
+            y,
+            r * 2,
+            r * 2,
+            0,
+            0,
+            0,
+            0x78c828,
+            1,
+            (0.26 + 0.06 * Math.min(4, stacks)) * low * low,
+            0.7,
+          );
+          if (Math.random() < dt * (2 + Math.min(5, stacks) * 1.6) * low) {
+            const q = spawn(K.RING, x + rnd(-r, r), y, rnd(r * 0.5, r * 2) * low, 0x9ae83c, rnd(420, 760));
             q.vz = rnd(14, 30);
             q.size = 1.2;
             q.end = rnd(2.4, 4.2);
@@ -1144,7 +1177,17 @@ W3.fxParts.push(
         if (held && !(e.fxRoot > gt)) {
           const hold = Math.min(2600, e.rootUntil - gt);
           e.fxRoot = e.rootUntil;
-          ringOfVines(x, y, r * 1.05, 5, Math.max(15, K.chest(e) * 1.15), Math.max(120, hold - 300), 0, 0, 60);
+          ringOfVines(
+            x,
+            y,
+            r * (e.boss ? 1.4 : 1.05),
+            5,
+            e.boss ? 13 : Math.max(15, K.chest(e) * 1.15),
+            Math.max(120, hold - 300),
+            0,
+            0,
+            60,
+          );
         }
         if (cracked && Math.random() < dt * 3)
           K.sparks(x + rnd(-r, r) * 0.6, y, rnd(r * 0.5, r * 1.8), 1, 60, 0xa890ff, 2);
@@ -1216,7 +1259,11 @@ W3.fxParts.push(
         const v = grown.get(f);
         if (!v) return;
         const u = (gt - (f.bit === undefined ? -1e9 : f.bit)) / 260,
-          m = v[0];
+          m = v[0],
+          c = c0(f);
+        // turned earth with a green rim, so the plant is found among the feet
+        put(ground, K.GLOW, c.x, c.y, 15, 15, 0, 0, 0, 0x2a1a0c, 1, 0.7, 0);
+        put(ground, K.RING, c.x, c.y, 15, 15, 0, 0.3, 0.2, 0xb8f060, 1.2, u < 1 ? 1 : 0.55, 0.5);
         if (u < 1) {
           const k = Math.sin(u * Math.PI);
           m.a = f.aim || 0;
@@ -1437,11 +1484,11 @@ W3.fxParts.push(
             x + (i ? rnd(-5, 5) : 0),
             y + (i ? rnd(-3, 3) : 0),
             rnd(TAU),
-            i ? rnd(12, 16) : 34,
+            i ? rnd(17, 22) : 46,
             i * 40,
             1e9,
             0,
-            i ? 0 : 0xff80b0,
+            i ? 0 : 0xff6aa8,
             420,
           );
           if (o) {
@@ -1501,6 +1548,28 @@ W3.fxParts.push(
             { head: false, onEnd: () => K.chips(px, py, 2, 2, 60, 0xa8885a, 0.8) },
           );
         }
+      },
+      // Dry Tinder: the fires of two towers go up at once
+      tinder(x, y, R) {
+        // The foe burns already, so it takes a white flash, a tall ball of fire and dark smoke to be told from that.
+        K.glow(x, y, 18, 46, 0xffe8b0, 1.9, 200, K.GLOW, 14);
+        K.glow(x, y, 18, 60, 0xfff4d8, 2.2, 150, K.FLARE, 15);
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * TAU,
+            p = spawn(K.PUFF, x + Math.cos(a) * 7, y + Math.sin(a) * 3.5, 16 + rnd(8), 0x4a3634, rnd(420, 760));
+          p.vx = Math.cos(a) * 46;
+          p.vy = Math.sin(a) * 20;
+          p.vz = rnd(36, 84);
+          p.drag = 3;
+          p.size = 7;
+          p.end = rnd(12, 18);
+          p.heat = rnd(0.9, 1.3);
+          p.alpha = 0.9;
+          p.spin = rnd(-1.6, 1.6);
+          p.dep = i % 3 ? 12 : -8;
+        }
+        K.ring(x, y, R, 0xffe0a0, 2, 420, 0.9);
+        K.sparks(x, y, 12, 12, 190, 0xffd070, 2.2);
       },
       nightshade(x, y, R) {
         const p = spawn(K.VENOM, x, y, 0, 0x7ac030, 1500);

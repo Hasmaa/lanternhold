@@ -1,9 +1,12 @@
 // Pointer input on the map. Left click acts (build, select, cast, buy land); a left drag on open ground, or the middle
 // button, moves the view; right click cancels, or sells a tower when pressed twice.
+// A finger acts when it is lifted, and only if it has stayed in its place: every press may turn out to be a drag. Two fingers
+// zoom. On an upright phone a tile is smaller than a fingertip, so a tower is built with two taps: the first shows it there.
 // Part of the IsoGame scene: these methods are added to IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
 
 const DRAG_PX = 6; // logical px the mouse may slip during a click before it counts as a drag
+const TAP_SLIP = 10; // the same for a finger, in points of the screen
 
 // Which of the controls under the pointer is on top. Phaser asks the list of what the camera drew last, and that list is
 // empty from the start of a frame until its picture is drawn: a mouse move in between found the panel's back instead of the
@@ -32,21 +35,33 @@ Object.assign(IsoGame.prototype, {
   },
 
   // The tower whose body is under this map point. With a tower in hand, free ground wins, so what the hover shows is what
-  // a click does; otherwise a tall tower can be picked by its walls and roof, nearest first.
-  towerUnder(w) {
+  // a click does; otherwise a tall tower can be picked by its walls and roof. The one in front wins, as it is the one seen there.
+  // past: a tower to look behind.
+  towerUnder(w, past = null) {
     const g = unproj(w.x, w.y),
       c = Math.floor(g.x),
       r = Math.floor(g.y),
-      here = this.towerAt(c, r);
-    if (here || this.ruinAt(c, r) || (this.building && this.canPlace(c, r))) return here;
-    let best = null;
+      at = this.towerAt(c, r),
+      behind = (t) => !past || t.x + t.y < past.x + past.y,
+      here = at && behind(at) ? at : null;
+    if (past ? false : this.building ? here || this.canPlace(c, r) : !here && this.ruinAt(c, r)) return here;
+    let best = here;
     for (const t of this.towers) {
       const p = proj(t.x, t.y),
         tall = W3.on && W3.towerHeight ? W3.towerHeight(t.key, t.nodes) * 0.866 : 44,
         up = p.sy - w.y;
-      if (Math.abs(w.x - p.sx) < 13 && up > 0 && up < tall && (!best || t.x + t.y > best.x + best.y)) best = t;
+      if (Math.abs(w.x - p.sx) < 13 && up > 0 && up < tall && behind(t) && (!best || t.x + t.y > best.x + best.y))
+        best = t;
     }
     return best;
+  },
+  // Pressing the selected tower again picks the one hidden behind it. A tower that waits for the second press of a fusion stays.
+  towerPressed(w) {
+    const body = this.bodyUnder(w),
+      offer = this.mergeOffer;
+    if (!body || this.building || body !== this.selTower || (offer && offer.b === body && this.time.now < offer.until))
+      return body;
+    return this.towerUnder(w, body) || body;
   },
   // The same for the old buildings. A tower that stands in front of one is picked first.
   ruinUnder(w) {
@@ -80,9 +95,10 @@ Object.assign(IsoGame.prototype, {
   // given up its place in uiRects by now, so only this list says that the press was not meant for the ground.
   onPointerDown(p, over) {
     Sfx.unlock();
-    this.camTrip = this.camGlide = null;
+    if (this.pinch) return; // a third finger
+    if (!(over && over.length)) this.camTrip = this.camGlide = null; // a control may just have sent the view somewhere
     const pan = (then) => {
-      this.panState = { x: p.x, y: p.y, x0: p.x, y0: p.y, moved: !then, then, vx: 0, vy: 0, at: this.time.now };
+      this.panState = { x: p.x, y: p.y, x0: p.x, y0: p.y, moved: !then, then, vx: 0, vy: 0, at: this.time.now, p };
     };
     if (p.middleButtonDown()) {
       pan(null);
@@ -91,11 +107,16 @@ Object.assign(IsoGame.prototype, {
     const lx = p.x / PX,
       ly = p.y / PX;
     if (this.uiBusy() || (over && over.length) || this.uiAt(lx, ly)) return;
+    const first = this.panState && this.panState.p;
+    if (p.wasTouch && first && first !== p && first.isDown) {
+      this.pinchFrom(first, p);
+      return;
+    }
     this.keyTile = null;
     const w = this.worldPoint(p),
       g = unproj(w.x, w.y);
     const aiming = this.aimingAt(),
-      body = aiming || p.rightButtonDown() ? null : this.bodyUnder(w);
+      body = aiming || p.rightButtonDown() ? null : this.towerPressed(w);
     const c = body ? body.c : Math.floor(g.x),
       r = body ? body.r : Math.floor(g.y),
       inside = c >= 0 && c < MAP_C && r >= 0 && r < MAP_R;
@@ -122,18 +143,62 @@ Object.assign(IsoGame.prototype, {
           ? () => {
               this.selTower = null;
               this.refreshPanel();
+              this.poke?.(w);
             }
           : null,
       );
       return;
     }
+    if (tower && !aiming && this.cutRoots(tower)) return; // the Briar Queen's roots (bosses.js)
     const shift = !!(p.event && p.event.shiftKey);
+    if (p.wasTouch) {
+      pan(() => this.tapGround(() => this.tapTile(c, r, g), c, r, w));
+      return;
+    }
     // Open ground can be dragged: there the click counts when the button comes up in the same place.
     if (p.event && !aiming && !tower && !this.building) {
-      pan(() => this.useTile(c, r, shift));
+      pan(() => this.tapGround(() => this.useTile(c, r, shift), c, r, w));
       return;
     }
     this.useTile(c, r, shift);
+  },
+
+  // A click on open ground: what it does (act), and if there was nothing in hand and nothing to use, the diorama answers.
+  tapGround(act, c, r, w) {
+    const idle = !this.building && !this.aimingAt() && !this.towerAt(c, r) && !this.ruinAt(c, r);
+    act();
+    if (idle) this.poke?.(w);
+  },
+
+  // A finger was lifted from the tile (c, r); g is the exact place, in tiles.
+  tapTile(c, r, g) {
+    if (!UPRIGHT || !this.building || this.aimingAt()) {
+      this.useTile(c, r);
+      return;
+    }
+    const was = this.placeAt,
+      off = (q) => Math.hypot(q.c + 0.5 - g.x, q.r + 0.5 - g.y);
+    if (was && this.canPlace(was.c, was.r) && off(was) < 1.1) {
+      this.placeAt = null;
+      this.useTile(was.c, was.r);
+      if (this.building) this.placeAt = was; // no gold: it stays in hand
+      return;
+    }
+    // The free tile nearest to the finger, when the one under it is taken.
+    let at = this.canPlace(c, r) ? { c, r } : null;
+    if (!at && !this.towerAt(c, r))
+      for (let dc = -1; dc < 2; dc++)
+        for (let dr = -1; dr < 2; dr++) {
+          const q = { c: c + dc, r: r + dr };
+          if (this.canPlace(q.c, q.r) && off(q) < (at ? off(at) : 0.95)) at = q;
+        }
+    if (!at) {
+      this.useTile(c, r);
+      return;
+    }
+    this.placeAt = at;
+    this.hover = { c: at.c, r: at.r };
+    this.tileKey = '';
   },
 
   // A click on a tile, from the mouse or from the tile cursor.
@@ -148,6 +213,7 @@ Object.assign(IsoGame.prototype, {
       this.refreshHud();
       return;
     }
+    if (tower && this.cutRoots(tower)) return;
     // Merging takes two clicks on the neighbour: the first selects it and offers the merge, the second does it.
     const offer = this.mergeOffer;
     this.mergeOffer = null;
@@ -168,7 +234,8 @@ Object.assign(IsoGame.prototype, {
       if (this.selTower && this.canMerge(this.selTower, tower)) {
         const info = this.mergeInfo(this.selTower, tower);
         this.mergeOffer = { a: this.selTower, b: tower, until: this.time.now + 4000 };
-        this.showMsg(`Click again to fuse into ${info.name} (${info.cost} gold)`, 1600);
+        if (tower.nodes.length > 1) this.showMsg(this.fusionLoss(tower), 1600);
+        this.showMsg(handWords(`Click again to fuse into ${info.name} (${info.cost} gold)`), 1600);
       }
       this.building = false;
       this.selTower = tower;
@@ -182,7 +249,10 @@ Object.assign(IsoGame.prototype, {
           this.showMsg(this.path.cells.has(key) ? 'Foes walk here' : UIK.blockWord(BLOCKS[key]), 800, 'error');
         } else if (!this.buildTower(this.selected, c, r)) this.flashBad(c, r);
         else if (!shift) this.building = false;
-      }
+      } else if (byFinger() && this.groundAt(c, r)) {
+        const o = this.groundAt(c, r); // a finger has no hover
+        this.showMsg(`${o.def.name}. ${this.groundText(o).replace('\n', '. ')}`, 2600);
+      } else this.coachNudge?.();
       this.selTower = null;
     }
     this.tileKey = '';
@@ -191,9 +261,19 @@ Object.assign(IsoGame.prototype, {
   },
 
   onPointerMove(p, over) {
+    if (this.pinch) {
+      this.pinchMove();
+      return;
+    }
     const s = this.panState;
+    if (s && s.p !== p && s.p.isDown) return; // the finger that began the drag leads it
     if (s && p.isDown) {
-      if (!s.moved && Math.hypot(p.x - s.x0, p.y - s.y0) < DRAG_PX * PX) return;
+      if (!s.moved && Math.hypot(p.x - s.x0, p.y - s.y0) < (p.wasTouch ? (TAP_SLIP * PX) / Shell.u : DRAG_PX * PX))
+        return;
+      if (!s.moved && p.wasTouch) {
+        s.x = p.x; // the ground does not jump by what the finger had slipped
+        s.y = p.y;
+      }
       const cam = this.cameras.main,
         dx = (p.x - s.x) / cam.zoom,
         dy = (p.y - s.y) / cam.zoom,
@@ -208,8 +288,8 @@ Object.assign(IsoGame.prototype, {
       s.x = p.x;
       s.y = p.y;
       s.at = this.time.now;
-      this.hover = null;
-      this.camGoal = null;
+      this.hover = this.placeAt || null; // a tower waiting for its second tap stays where it is
+      this.camGoal = this.camBack = null;
       return;
     }
     if (this.keyTile && p.event) this.keyTile = null;
@@ -228,7 +308,28 @@ Object.assign(IsoGame.prototype, {
 
   // The button came up: a click on open ground acts now, a drag lets the view coast on.
   onPointerUp(p, over) {
+    const two = this.pinch;
+    if (two) {
+      if (p !== two.a && p !== two.b) return;
+      this.pinch = null;
+      const q = p === two.a ? two.b : two.a; // the finger that stays goes on moving the view
+      if (q.isDown)
+        this.panState = {
+          x: q.x,
+          y: q.y,
+          x0: q.x,
+          y0: q.y,
+          moved: true,
+          then: null,
+          vx: 0,
+          vy: 0,
+          at: this.time.now,
+          p: q,
+        };
+      return;
+    }
     const s = this.panState;
+    if (s && s.p !== p) return;
     this.panState = null;
     if (!s) return;
     if (!s.moved && s.then) {
@@ -237,5 +338,33 @@ Object.assign(IsoGame.prototype, {
     }
     if (s.moved && !this.reduced() && this.time.now - s.at < 60 && Math.hypot(s.vx, s.vy) > 40)
       this.camGlide = { x: s.vx, y: s.vy };
+  },
+
+  // Two fingers: the ground stays under them, so they zoom and move the view in one gesture. Whatever the first one was about is off.
+  pinchFrom(a, b) {
+    this.panState = null;
+    this.camGoal = this.camBack = null;
+    this.pinch = { a, b, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    this.pinch.z = this.cameras.main.zoom / this.pinch.d;
+  },
+  pinchMove() {
+    const { a, b } = this.pinch,
+      P = this.pinch,
+      cam = this.cameras.main;
+    if (!a.isDown || !b.isDown) {
+      this.pinch = null; // the system took a finger away without a word
+      return;
+    }
+    const x = (a.x + b.x) / 2,
+      y = (a.y + b.y) / 2;
+    cam.scrollX -= (x - P.x) / cam.zoom;
+    cam.scrollY -= (y - P.y) / cam.zoom;
+    P.x = x;
+    P.y = y;
+    this.zoomTo(
+      Phaser.Math.Clamp(P.z * Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), this.camLimits.min, this.camLimits.max),
+      x,
+      y,
+    );
   },
 });

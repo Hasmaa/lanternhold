@@ -2,16 +2,18 @@
 // A spell has a wind-up (td:bossCast { e, spell, x, y, ms, radius, targets }): the boss stands still and the place it will
 // strike is fixed, so the player can see it coming. Then it lands (td:bossSpell { e, spell, x, y, radius, targets, fizzled }).
 // A phase begins when his health falls to its share (td:bossPhase { e, phase, kind }), once each.
-// Every boss has an answer: see `answer`. A wave's boss entry with lesser: true is a younger one that knows only phase 1.
+// Every boss has one answer (BREAKS): give it while he winds up and the spell breaks. Then he is staggered: he stands still and
+// takes more damage (td:bossBreak { e, spell, how, ms }). A wave's boss entry with lesser: true is a younger one that knows only phase 1.
 'use strict';
 
 // def: changes to ENEMIES.boss. phases[i]: { at: share of health, speed: x base, spells: { name: ms between casts } }.
 globalThis.BOSSES = {
   warden: {
     name: 'The Warden',
-    answer: 'His shield wall blocks arrows and shells. Fire, frost and lightning go straight through it.',
+    answer:
+      'When he raises his shield, hit him with an ability, or with fire, frost and lightning towers. That breaks the attack.',
     towers: ['fire', 'lightning', 'frost'],
-    def: { speed: 0.48, armor: 0.2, color: 0x4a4f63 },
+    def: { speed: 0.63, armor: 0.2, color: 0x4a4f63 },
     phases: [
       { at: 1, spells: { shieldwall: 13000 } },
       { at: 0.5, kind: 'summon', speed: 1.1, spells: { shieldwall: 14000, rally: 11000 } },
@@ -19,9 +21,9 @@ globalThis.BOSSES = {
   },
   tidemother: {
     name: 'The Tidemother',
-    answer: 'She heals in the rain unless she is burning. Keep fire on her, and spread your towers out.',
+    answer: 'Fire breaks her attacks while she prepares them. She heals in the rain unless she is burning.',
     towers: ['fire', 'archer', 'lightning'],
-    def: { speed: 0.44, armor: 0.05, color: 0x2f6f8f, resist: { fire: 1, ice: 0.6 }, tide: 0.007 },
+    def: { speed: 0.55, armor: 0.05, color: 0x2f6f8f, resist: { fire: 1, ice: 0.6 }, tide: 0.007 },
     phases: [
       { at: 1, spells: { flood: 10000 } },
       { at: 0.65, kind: 'rain', spells: { raincall: 1e9, flood: 9500, spawnlings: 15000 } },
@@ -30,9 +32,16 @@ globalThis.BOSSES = {
   },
   kiln: {
     name: 'The Kiln Giant',
-    answer: 'His armour stops most of the damage until frost cracks it. While chilled, he cannot repair it.',
+    answer: 'Frost cracks his armour, and it breaks his attacks while he prepares them.',
     towers: ['frost', 'cannon', 'archer'],
-    def: { speed: 0.4, armor: 0.65, color: 0x8a3a1c, resist: { fire: 0.35, ice: 1.2 }, slowResist: 0.35, cracks: true },
+    def: {
+      speed: 0.49,
+      armor: 0.65,
+      color: 0x8a3a1c,
+      resist: { fire: 0.35, ice: 1.2 },
+      slowResist: 0.35,
+      cracks: true,
+    },
     phases: [
       { at: 1, spells: { eruption: 11000 } },
       { at: 0.55, kind: 'enrage', spells: { stoke: 12000, eruption: 9500 } },
@@ -40,9 +49,9 @@ globalThis.BOSSES = {
   },
   briar: {
     name: 'The Briar Queen',
-    answer: 'She roots towers and sends tar slimes. Use fire on both.',
+    answer: 'She roots your towers. Click them to cut them free. Use fire on her and on the tar slimes.',
     towers: ['fire', 'lightning', 'cannon'],
-    def: { speed: 0.45, armor: 0.15, color: 0x3f6a34, resist: { fire: 1.3, nature: 0.4 } },
+    def: { speed: 0.51, armor: 0.15, color: 0x3f6a34, resist: { fire: 1.3, nature: 0.4 } },
     phases: [
       { at: 1, spells: { entangle: 11000, brood: 17000 } },
       { at: 0.5, kind: 'summon', spells: { bramble: 16000, entangle: 9000, brood: 14000 } },
@@ -51,9 +60,9 @@ globalThis.BOSSES = {
   king: {
     name: 'The Hollow King',
     answer:
-      'He silences towers. Spread them out, keep a Beacon among them, and have frost or fire near the road for his shades.',
+      'He darkens your towers so they cannot fire. Dawnlight, a meteor on him or a new Beacon in the dark circle breaks the attack.',
     towers: ['beacon', 'fire', 'thorn'],
-    def: { speed: 0.46, armor: 0.2, color: 0x1b1b1b, resist: { fire: 0.75, light: 1.5 } },
+    def: { speed: 0.55, armor: 0.2, color: 0x1b1b1b, resist: { fire: 0.75, light: 1.5 } },
     phases: [
       { at: 1, spells: { darken: 10000, court: 18000 } },
       { at: 0.66, kind: 'summon', spells: { shroud: 13000, darken: 9500 } },
@@ -61,19 +70,71 @@ globalThis.BOSSES = {
     ],
   },
 };
+// What breaks a boss's spell during its wind-up. elems: hits from `need` different towers of these elements (one more after every
+// break, one fewer against a lesser boss). casts: an ability that hits him does it alone (Dawnlight needs no aim). hands: a click
+// on every tower he is holding. build: a new tower of this kind inside the circle. icons and line: what the interface shows;
+// intro: the line on the card when the boss arrives.
+globalThis.BREAKS = {
+  warden: {
+    elems: ['fire', 'ice', 'lightning'],
+    need: 5,
+    casts: ['meteor', 'nova', 'bloom'],
+    icons: ['flame', 'frost', 'bolt'],
+    line: 'Fire, frost or lightning breaks it',
+    intro: 'Hit him with fire, frost or lightning when he raises his shield',
+  },
+  tidemother: {
+    elems: ['fire'],
+    need: 3,
+    casts: ['meteor'],
+    icons: ['flame'],
+    line: 'Fire on her breaks it',
+    intro: 'Hit her with fire when she raises the water',
+  },
+  kiln: {
+    elems: ['ice'],
+    need: 3,
+    casts: ['nova'],
+    icons: ['frost'],
+    line: 'Frost on him breaks it',
+    intro: 'Hit him with frost when he heats up',
+  },
+  briar: {
+    hands: true,
+    casts: [],
+    icons: ['cut'],
+    line: 'Click the held towers to cut them free',
+    intro: 'Click your towers when her roots grab them',
+  },
+  king: {
+    casts: ['dawn', 'meteor'],
+    build: 'beacon',
+    icons: ['dawn', 'meteor', 'lantern'],
+    line: 'Dawnlight, a meteor or a new Beacon in the circle breaks it',
+    intro: 'Stop his dark circle with Dawnlight or a meteor',
+  },
+  // Spells that go another way than the rest of their boss.
+  bramble: { elems: ['fire'], need: 3, casts: ['meteor'], icons: ['flame'], line: 'Fire on her breaks it' },
+  shroud: { casts: ['dawn', 'meteor'], icons: ['dawn', 'meteor'], line: 'Dawnlight or a meteor breaks it' },
+  snuff: { casts: ['dawn', 'meteor'], icons: ['dawn', 'meteor'], line: 'Dawnlight or a meteor breaks it' },
+};
+globalThis.STAGGER = { ms: 3500, mul: 1.5, needMax: 7, refund: 0.5 }; // refund: the share of its cooldown an ability gets back for a break
+const BOSS_TOUGH = 1.15; // x on the health of a full-grown boss: broken spells cost him about that much
+const PIP_FROM = 700,
+  PIP_EVERY = 330; // ms: so that everyone sees the towers at it, and a crowd of them does not end it at once
 const BOSS_REST = 2200; // the least time between the end of one spell and the start of the next
 const BOSS_ENTRY = 1.5; // he walks this far before his first spell
 const FIRST_CAST = 0.35; // a new spell is ready after this share of its interval
 
-// Each spell: { name, ms: wind-up, radius, aim(g, e) -> { x, y, targets? }, land(g, e, c) }. c: { x, y, targets, radius }.
+// Each spell: { name, call: true when it only calls foes (short, nothing breaks it), ms: wind-up, radius, aim(g, e) -> { x, y, targets? }, land(g, e, c) }. c: { x, y, targets, radius }.
 // land returning false means it fizzled.
 const foeNear = (o, x, y, r) => (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) <= r * r;
 const aimSelf = (g, e) => ({ x: e.x, y: e.y });
 globalThis.BOSS_SPELLS = {
   shieldwall: {
     name: 'Shield Wall',
-    text: 'Raises shields on every foe around him and calls three bearers.',
-    ms: 1200,
+    text: 'Gives a shield to every foe around him, and calls three Shieldbearers.',
+    ms: 3000,
     radius: 2.8,
     aim: aimSelf,
     land(g, e, c) {
@@ -90,8 +151,8 @@ globalThis.BOSS_SPELLS = {
   },
   rally: {
     name: 'Rally',
-    text: 'Foes around him run for four seconds, and four runners answer his call.',
-    ms: 1000,
+    text: 'Foes around him run for four seconds, and he calls four Runners.',
+    ms: 2800,
     radius: 3.6,
     aim: aimSelf,
     land(g, e, c) {
@@ -101,8 +162,8 @@ globalThis.BOSS_SPELLS = {
   },
   flood: {
     name: 'Flood',
-    text: 'A wave breaks over your towers and silences them. It puts out burning foes.',
-    ms: 1500,
+    text: 'A wave breaks over your towers, and they cannot fire for a while. It also puts out burning foes.',
+    ms: 3200,
     radius: 1.8,
     aim: (g, e) => g.towerCluster(e, 4.6, 1.8),
     land(g, e, c) {
@@ -116,8 +177,9 @@ globalThis.BOSS_SPELLS = {
   },
   raincall: {
     name: 'Raincall',
-    text: 'The rain comes, and in the rain she mends.',
-    ms: 1600,
+    text: 'She makes it rain, and the rain heals her.',
+    again: 14000, // broken, she tries again after this long
+    ms: 3000,
     radius: 0,
     aim: aimSelf,
     land(g) {
@@ -126,7 +188,8 @@ globalThis.BOSS_SPELLS = {
   },
   spawnlings: {
     name: 'Spray',
-    text: 'Three Gloomwings rise from the spray.',
+    text: 'She calls three Gloomwings.',
+    call: true,
     ms: 1000,
     radius: 0,
     aim: aimSelf,
@@ -136,8 +199,8 @@ globalThis.BOSS_SPELLS = {
   },
   eruption: {
     name: 'Eruption',
-    text: 'Fire bursts from the ground under the nearest towers and silences them.',
-    ms: 1600,
+    text: 'Fire bursts from the ground under the nearest towers, and they cannot fire for a while.',
+    ms: 3200,
     radius: 0.8,
     aim: (g, e) => g.nearTowers(e, 4.6, e.phaseNo > 0 ? 3 : 2),
     land(g, e, c) {
@@ -147,7 +210,7 @@ globalThis.BOSS_SPELLS = {
   stoke: {
     name: 'Stoke',
     text: 'He repairs his armour and speeds up. He cannot do it while chilled.',
-    ms: 1900,
+    ms: 3200,
     radius: 0,
     aim: aimSelf,
     land(g, e) {
@@ -163,17 +226,19 @@ globalThis.BOSS_SPELLS = {
   },
   entangle: {
     name: 'Entangle',
-    text: 'Roots hold the three nearest towers.',
-    ms: 1400,
+    text: 'Her roots grab the nearest towers, and they cannot fire.',
+    ms: 3400,
     radius: 0.8,
-    aim: (g, e) => g.nearTowers(e, 4.4, 3),
+    aim: (g, e) => g.nearTowers(e, 4.4, Math.min(6, 3 + (e.broken || 0))),
     land(g, e, c) {
-      for (const t of c.targets) if (g.towers.includes(t)) g.silenceTower(t, 4200, e, 'root');
+      for (const t of c.targets)
+        if (g.towers.includes(t) && !(c.cut && c.cut.includes(t))) g.silenceTower(t, 4200, e, 'root');
     },
   },
   brood: {
     name: 'Brood',
     text: 'She sends out two tar slimes.',
+    call: true,
     ms: 1200,
     radius: 0,
     aim: aimSelf,
@@ -183,8 +248,8 @@ globalThis.BOSS_SPELLS = {
   },
   bramble: {
     name: 'Bramble Mail',
-    text: 'She grows a mail of thorns. Physical hits do half until it breaks.',
-    ms: 1300,
+    text: 'She grows a coat of thorns. Arrows and shells do half damage until it breaks.',
+    ms: 3000,
     radius: 0,
     aim: aimSelf,
     land(g, e) {
@@ -195,17 +260,18 @@ globalThis.BOSS_SPELLS = {
   },
   darken: {
     name: 'Darken',
-    text: 'He puts out the lights in one place. Towers there fall silent.',
-    ms: 1700,
+    text: 'He darkens one place, and the towers there cannot fire.',
+    ms: 3200,
     radius: 2.1,
-    aim: (g, e) => g.towerCluster(e, 5, 2.1),
+    aim: (g, e) => g.towerCluster(e, 5, 2.1, true),
     land(g, e, c) {
       for (const t of g.towers) if (foeNear(t, c.x, c.y, c.radius)) g.silenceTower(t, 4000, e, 'dark');
     },
   },
   court: {
     name: 'His Court',
-    text: 'Old guards join him.',
+    text: 'He calls more of his guards.',
+    call: true,
     ms: 1200,
     radius: 0,
     aim: aimSelf,
@@ -219,8 +285,8 @@ globalThis.BOSS_SPELLS = {
   },
   shroud: {
     name: 'Shroud',
-    text: 'Foes around him fade from sight, and three shades rise.',
-    ms: 1500,
+    text: 'Foes around him cannot be seen, and he calls three Hollow Shades.',
+    ms: 3000,
     radius: 3.2,
     aim: aimSelf,
     land(g, e, c) {
@@ -231,8 +297,8 @@ globalThis.BOSS_SPELLS = {
   },
   snuff: {
     name: 'Snuff',
-    text: 'Every tower on the island stops working for a moment, except those beside a Beacon.',
-    ms: 3000,
+    text: 'Every tower on the island stops for 2.6 seconds. Beside a Beacon it is half as long.',
+    ms: 3600,
     radius: 30,
     aim: aimSelf,
     land(g, e) {
@@ -242,10 +308,15 @@ globalThis.BOSS_SPELLS = {
 };
 
 const bossDefs = {};
-function bossDef(id) {
-  const B = BOSSES[id];
+function bossDef(id, lesser) {
+  const B = BOSSES[id],
+    key = lesser ? id + '-' : id;
   if (!B) return ENEMIES.boss;
-  return bossDefs[id] || (bossDefs[id] = Object.assign({}, ENEMIES.boss, B.def));
+  if (!bossDefs[key]) {
+    bossDefs[key] = Object.assign({}, ENEMIES.boss, B.def);
+    if (lesser) bossDefs[key].speed *= 0.9;
+  }
+  return bossDefs[key];
 }
 
 Object.assign(IsoGame.prototype, {
@@ -271,6 +342,11 @@ Object.assign(IsoGame.prototype, {
     }
     const c = e.cast;
     if (c) {
+      // The last tower in her roots was sold or fused, and all others are cut free: that counts as well.
+      if (c.cut.length && !this.rootsLeft(c)) {
+        this.breakSpell(e, 'hands');
+        return;
+      }
       if (now < c.at) return;
       e.cast = null;
       e.restUntil = now + BOSS_REST;
@@ -321,8 +397,14 @@ Object.assign(IsoGame.prototype, {
     e.ready[id] = this.gameTime + (a ? every * this.foeMods.castEvery : 1500);
     if (!a) return;
     const ms = s.ms * this.foeMods.windup;
+    const answer = s.call ? null : BREAKS[id] || BREAKS[e.boss.id] || null;
     e.cast = {
       spell: id,
+      answer,
+      need: answer && answer.elems ? this.breakNeed(e, answer) : 0,
+      by: [], // the towers that have hit him with it
+      next: this.gameTime + PIP_FROM, // hits count from here on, one at a time
+      cut: [], // the towers cut free
       x: a.x,
       y: a.y,
       targets: a.targets || null,
@@ -331,7 +413,116 @@ Object.assign(IsoGame.prototype, {
       at: this.gameTime + ms,
     };
     e.holdUntil = Math.max(e.holdUntil, this.gameTime + ms);
-    this.events.emit('td:bossCast', { e, spell: id, x: a.x, y: a.y, ms, radius: s.radius, targets: e.cast.targets });
+    this.events.emit('td:bossCast', {
+      e,
+      spell: id,
+      x: a.x,
+      y: a.y,
+      ms,
+      radius: s.radius,
+      targets: e.cast.targets,
+      answer,
+      need: e.cast.need,
+    });
+  },
+
+  // ---------- the player's answer ----------
+  breakNeed: (e, answer) => Math.min(STAGGER.needMax, answer.need - (e.boss.lesser ? 1 : 0) + (e.broken || 0)),
+
+  // A hit on a boss who is winding up (damageEnemy). src: the tower, cast: the ability, if one of them did it.
+  answerHit(e, src, cast) {
+    const c = e.cast,
+      a = c && c.answer;
+    if (!a || e.hp <= 0) return;
+    if (cast) {
+      if (a.casts.includes(cast)) this.breakSpell(e, cast);
+      return;
+    }
+    if (!src || !a.elems || c.by.includes(src) || !a.elems.some((k) => this.elemOf(src, k))) return;
+    if (this.gameTime < c.next) return;
+    c.by.push(src);
+    c.next = this.gameTime + PIP_EVERY;
+    this.events.emit('td:bossAnswer', { e, t: src, n: c.by.length, need: c.need });
+    if (c.by.length >= c.need) this.breakSpell(e, 'towers');
+  },
+
+  // An ability without a target, or a new tower, answers every boss it can.
+  answerAll(cast, t) {
+    for (const e of this.enemies) {
+      const c = e.cast,
+        a = c && c.answer;
+      if (!a || e.hp <= 0) continue;
+      if (cast ? a.casts.includes(cast) : a.build === t.key && foeNear(t, c.x, c.y, c.radius))
+        this.breakSpell(e, cast || 'build');
+    }
+  },
+
+  // A meteor that is on its way when the wind-up ends still counts: he waits for it.
+  awaitAnswer(cast, x, y, radius, ms) {
+    for (const e of this.enemies) {
+      const c = e.boss && e.cast;
+      if (c && c.answer && c.answer.casts.includes(cast) && foeNear(e, x, y, radius)) {
+        c.at = Math.max(c.at, this.gameTime + ms + 40);
+        e.holdUntil = Math.max(e.holdUntil, c.at);
+      }
+    }
+  },
+
+  // How many of a spell's towers still stand and are not cut free.
+  rootsLeft(c) {
+    return c.targets.filter((o) => this.towers.includes(o) && !c.cut.includes(o)).length;
+  },
+
+  // A click on tower t cuts the roots that hold it, or that are growing round it (td:cut { t, e, left }). True when there were any.
+  cutRoots(t) {
+    for (const e of this.enemies) {
+      const c = e.boss && e.cast;
+      if (!c || !c.answer || !c.answer.hands || !c.targets || !c.targets.includes(t) || c.cut.includes(t)) continue;
+      c.cut.push(t);
+      const left = this.rootsLeft(c);
+      this.events.emit('td:cut', { t, e, left });
+      if (!left) this.breakSpell(e, 'hands');
+      return true;
+    }
+    if (t.quiet !== 'root' || !(t.silencedUntil > this.gameTime)) return false;
+    t.silencedUntil = this.gameTime;
+    this.events.emit('td:cut', { t, e: null, left: 0 });
+    return true;
+  },
+
+  // The spell comes to nothing, and for a while he is open: he stands still and takes more damage (foeMul).
+  breakSpell(e, how) {
+    const c = e.cast,
+      now = this.gameTime;
+    e.cast = null;
+    e.broken = (e.broken || 0) + 1;
+    e.holdUntil = now;
+    e.stunUntil = e.staggerUntil = now + STAGGER.ms;
+    e.restUntil = e.staggerUntil + BOSS_REST;
+    if (BOSS_SPELLS[c.spell].again) e.ready[c.spell] = now + BOSS_SPELLS[c.spell].again;
+    if (ABILITIES[how]) this[how + 'Cd'] *= STAGGER.refund;
+    this.events.emit('td:bossSpell', {
+      e,
+      spell: c.spell,
+      x: c.x,
+      y: c.y,
+      radius: c.radius,
+      targets: c.targets,
+      fizzled: true,
+      broken: true,
+    });
+    this.events.emit('td:bossBreak', { e, spell: c.spell, how, ms: STAGGER.ms });
+  },
+
+  // Whether the player has something in hand right now that would break this spell.
+  canAnswer(e) {
+    const c = e.cast,
+      a = c && c.answer;
+    if (!a) return false;
+    if (a.hands) return true;
+    const left = c.at - this.gameTime;
+    if (a.casts.some((k) => this.hasAbility(k) && this[k + 'Cd'] < left)) return true;
+    return !!a.build && this.demoMay(a.build) && this.gold >= TOWERS[a.build].cost;
   },
 
   // td:bossPhase { e, phase: 2 or 3, kind }. A small label is the fallback tell when nothing listens.
@@ -399,13 +590,14 @@ Object.assign(IsoGame.prototype, {
   },
 
   // Where a circle of `radius` within `reach` of the boss covers the most towers, or null when none is that near.
-  towerCluster(e, reach, radius) {
+  // dark: towers that have a Beacon near them count for less.
+  towerCluster(e, reach, radius, dark = false) {
     let best = null,
       top = 0;
     for (const a of this.towers) {
       if (!foeNear(a, e.x, e.y, reach)) continue;
       let n = 0;
-      for (const b of this.towers) if (foeNear(b, a.x, a.y, radius)) n++;
+      for (const b of this.towers) if (foeNear(b, a.x, a.y, radius)) n += dark && this.besideBeacon(b) ? 0.4 : 1;
       n -= Math.hypot(a.x - e.x, a.y - e.y) * 0.01; // the nearer of two equal ones
       if (n > top) {
         top = n;
@@ -413,6 +605,10 @@ Object.assign(IsoGame.prototype, {
       }
     }
     return best && { x: best.x, y: best.y };
+  },
+
+  besideBeacon(t) {
+    return this.towers.some((b) => b.key === 'beacon' && foeNear(b, t.x, t.y, b.eff.range));
   },
 
   nearTowers(e, reach, n) {

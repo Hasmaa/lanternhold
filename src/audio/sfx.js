@@ -147,6 +147,9 @@
     star: ['star'],
     ember: ['ember'],
     unlock: ['unlock'],
+    gift: ['gift_open'],
+    thaw: ['isle_thaw'],
+    lantern: ['lantern_lit'],
     achievement: ['achievement'],
   };
 
@@ -223,7 +226,8 @@
   const SP = { pan: 0, gainDb: 0, lpHz: 0, onScreen: true };
   const VIEW = { x: 0, y: 0, w: 1440, h: 900 };
   const NO_OPTS = {};
-  const LADDER_TOP = 5; // the highest step of the kill ladder (an octave of the pentatonic)
+  const LADDER_TOP = 4; // the highest step of the kill ladder (chord tones, so about an octave and a third)
+  const LADDER_MAX = 77; // and its highest note
   const STRUM_S = 0.055; // kills in the same moment follow each other by this much
   // Seconds until a variant has sunk 30 dB below its loudest moment (measured when it was baked). A voice holds its
   // place in the pool that long; the faint rest rings on for free, so nothing has to be cut off for the next sound.
@@ -289,7 +293,8 @@
     // Browsers only allow sound after a user gesture, so call this from input handlers.
     unlock() {
       const c = this.ensure();
-      if (c && c.state === 'suspended' && c.resume) c.resume();
+      // iOS has a state of its own, 'interrupted', after a call or a long time in the background.
+      if (c && c.resume && c.state !== 'running' && c.state !== 'closed') c.resume()?.catch?.(() => {});
     },
     mix() {
       return this.ctx ? Mix().graphFor(this.ctx) : null;
@@ -363,6 +368,16 @@
       }
       return m;
     },
+    // The chord tone `step` steps above the first one at or above `base`; without a chord, the same in the pentatonic.
+    chordMidi(base, step) {
+      const ch = this.chord();
+      if (!ch || ch.length < 3) return this.degreeMidi(base, step);
+      let m = base - 1;
+      for (let k = 0; k <= step; k++)
+        do m++;
+        while (ch.indexOf(mod12(m)) < 0);
+      return m > LADDER_MAX ? m - 12 : m;
+    },
     // The nearest MIDI note to m that is in key (ties go up). mode 'chord' keeps to the chord sounding now (for
     // sounds that ring on over the music), 'tonic' to the key note; otherwise the pentatonic.
     snapMidi(m, mode) {
@@ -426,6 +441,7 @@
     // Plays one bank sound through the mix. Returns the voice, or null when it did not start (not baked yet,
     // muted, group off, or the voice pool said no).
     cue(id, o) {
+      if (this.hushed) return null; // a saved run is being put back: its towers and gifts are not news (saga.js)
       o = o || NO_OPTS;
       const B = Bank(),
         A = Mix();
@@ -678,9 +694,9 @@
       }
       return first;
     },
-    // Kills climb the scale when they come quickly (a combo ladder): each kill within 1.2 s of the last goes one
-    // pentatonic step up; at the top the last three steps go round, a little softer. A pause starts again from the
-    // bottom. Kills in the same moment (a meteor) are strummed 55 ms apart; past a quarter second they are let go.
+    // Kills climb the chord that is sounding when they come quickly (a combo ladder): each kill within 1.2 s of the
+    // last goes one chord tone up; at the top the last three steps go round, a little softer. A pause starts again
+    // from the bottom. Kills in the same moment (a meteor) are strummed 55 ms apart; past a quarter second they are let go.
     killNote(o) {
       o = o || NO_OPTS;
       const c = this.combo,
@@ -694,7 +710,7 @@
       const step = c.n <= LADDER_TOP ? c.n : LADDER_TOP - 2 + ((c.n - LADDER_TOP - 1) % 3);
       c.at = when;
       c.last = step;
-      const midi = o.big ? this.degreeMidi(45, 0) : this.degreeMidi(60, step);
+      const midi = o.big ? this.snapMidi(47, 'chord') : this.chordMidi(60, step);
       return this.cue(
         o.big ? 'kill_big' : 'kill',
         Object.assign({}, o, { midi, when, db: (o.db || 0) - (o.big ? 0 : 0.5 * step) }),
@@ -707,7 +723,7 @@
     },
     // One coin landing in the purse: a single quiet tick on the ladder's current note, an octave of the kill.
     coinTick(o) {
-      return this.cue('coin', Object.assign({ db: -5 }, o || NO_OPTS, { midi: this.degreeMidi(67, this.combo.last) }));
+      return this.cue('coin', Object.assign({ db: -5 }, o || NO_OPTS, { midi: this.chordMidi(67, this.combo.last) }));
     },
     coin(o) {
       return this.notes('coin', [0, 1, 2], Object.assign({ gap: 0.075 }, o || NO_OPTS));

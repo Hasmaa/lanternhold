@@ -19,7 +19,7 @@ globalThis.REACTIONS = {
     mul: 1,
     ms: 4000,
     armor: 0.25,
-    text: 'Frost and lightning on one foe: 25% less armour for 4 s.',
+    text: 'Frost and lightning on one foe: everything does 25% more damage to it for 4 s.',
   },
   overload: {
     name: 'Overload',
@@ -46,7 +46,7 @@ globalThis.REACTIONS = {
     color: 0xd8f58a,
     mul: 1,
     rootMs: 500,
-    text: 'Light on a held foe: the roots hurt it and hold it a little longer.',
+    text: 'Light on a foe held by roots: they hurt it and hold it a little longer.',
   },
   prism: {
     name: 'Prism',
@@ -161,6 +161,8 @@ Object.assign(IsoGame.prototype, {
     this.initFields();
     this.initBoons();
     this.initRuins(); // after the boons: they reset the costs
+    this.initGrounds();
+    this.initDares();
     this.initAbilities();
     this.listen('td:kill', this.onKillRules);
     this.listen('td:waveClear', this.onClearRules);
@@ -310,8 +312,7 @@ Object.assign(IsoGame.prototype, {
     if (e.markUntil > now) m *= e.markMul;
     const ps = e.poison;
     if (ps && ps.blight && ps.stacks) m *= 1 + ps.blight * Math.min(ps.stacks, FULL_POISON);
-    if (M.midwinter)
-      m *= 1 + (e.stunUntil > now || e.rootUntil > now ? M.midwinter : e.slowUntil > now ? M.midwinter / 3 : 0);
+    if (M.midwinter) m *= 1 + (e.stunUntil > now || e.rootUntil > now ? M.midwinter : 0);
     return m * this.foeMul(e, type); // [foes-rules] banners, affixes, boss armour, twists
   },
 
@@ -366,8 +367,10 @@ Object.assign(IsoGame.prototype, {
     const p = proj(e.x, e.y);
     const heard = this.events.emit('td:reaction', { e, kind, x: e.x, y: e.y, sx: p.sx, sy: p.sy, elem: type, src });
     if (!heard) this.reactionTell(e, kind, p);
-    if (this.mods.reactBurst && e.hp > 0)
-      this.damageEnemy(e, this.mods.reactBurst * (10 + 4 * Math.max(1, this.wave)), type, { src, reactionHit: true });
+    if (this.mods.reactBurst && e.hp > 0) {
+      const more = GIFT.react.base + GIFT.react.wave * Math.max(1, this.wave);
+      this.asGift('alchemistsHour', () => this.damageEnemy(e, more, type, { src, reactionHit: true }));
+    }
     if (kind === 'wildfire') this.wildfire(e, src);
     else if (kind === 'photosynth') {
       this.rootEnemy(e, REACTIONS.photosynth.rootMs, src);
@@ -388,7 +391,8 @@ Object.assign(IsoGame.prototype, {
   wildfire(e, src) {
     const ps = e.poison;
     if (!ps || !ps.stacks) return;
-    const left = ps.stacks * ps.dps * Math.max(0.5, (ps.until - this.gameTime) / 1000) * 1.5,
+    // ps.own: Everburning makes it last for hours, but only what a dose holds goes off.
+    const left = ps.stacks * ps.dps * Math.max(0.5, (ps.own - this.gameTime) / 1000) * 1.5,
       R = REACTIONS.wildfire.radius;
     const burn = 4 + Math.max(1, this.wave);
     ps.stacks = 0;
@@ -420,14 +424,31 @@ Object.assign(IsoGame.prototype, {
 
   // The reaction's name over the foe. How many may show, and for how long, is reactionWord's business (fx.js).
   reactionTell(e, kind, p) {
-    const r = REACTIONS[kind];
-    this.reactionWord?.(
-      p.sx,
-      p.sy - e.def.r * 2 - 16,
-      r.name.toUpperCase(),
-      '#' + r.color.toString(16).padStart(6, '0'),
-      kind,
-    );
+    const r = REACTIONS[kind],
+      // Over a boss each word shows once in 4 seconds and beside him, also when it belongs to a foe at his feet: his face
+      // and the medal over it stay free.
+      lord = this.enemies.find((o) => {
+        if (!o.boss || o.hp <= 0) return false;
+        const dy = p.sy - projY(o.x, o.y);
+        return o === e || (Math.abs(p.sx - projX(o.x, o.y)) < o.def.r * 2 + 24 && dy > -100 && dy < 30);
+      });
+    let x = p.sx,
+      y = p.sy - e.def.r * 2 - 16;
+    if (lord) {
+      const told = lord.words || (lord.words = {});
+      if (this.gameTime - (told[kind] ?? -1e9) < 4000) return;
+      told[kind] = this.gameTime;
+      lord.wordSide = -(lord.wordSide || 1);
+      const off = lord.def.r * 2 + 50,
+        view = this.cameras?.main?.worldView;
+      x = projX(lord.x, lord.y);
+      if (view && view.width && x + off + 50 > view.x + view.width)
+        lord.wordSide = -1; // not cut off by the edge of the screen
+      else if (view && view.width && x - off - 50 < view.x) lord.wordSide = 1;
+      x += lord.wordSide * off;
+      y = projY(lord.x, lord.y) - 34;
+    }
+    this.reactionWord?.(x, y, r.name.toUpperCase(), '#' + r.color.toString(16).padStart(6, '0'), kind);
   },
 
   // ---------- status effects ----------
@@ -450,10 +471,16 @@ Object.assign(IsoGame.prototype, {
     if (t && t.eff && t.eff.shatter) e.shatterUntil = e.slowUntil;
   },
 
-  // A stun (or freeze) for ms; the boss shrugs off most of its length.
-  stunEnemy(e, ms) {
-    const d = ms * (1 - (e.def.stunResist || 0));
-    if (d > 0) e.stunUntil = Math.max(e.stunUntil || 0, this.gameTime + d);
+  // A stun (or freeze) for ms; the boss shrugs off most of its length. Like roots, each one within 6 s of the last holds a
+  // shorter time, so that no number of towers can hold a foe for good. full: this one does not shrink (the Frost Nova).
+  stunEnemy(e, ms, full = false) {
+    const now = this.gameTime,
+      n = now < e.stunAgain ? (e.stunN || 0) + 1 : 0,
+      d = (ms * (1 - (e.def.stunResist || 0))) / (full ? 1 : 1 + 0.4 * n);
+    if (!(d > 0) || now + d <= (e.stunUntil || 0)) return;
+    e.stunN = n;
+    e.stunAgain = now + 6000;
+    e.stunUntil = now + d;
   },
 
   // A freeze that a foe can only suffer now and then (Shatter Shell blasts, Winterbloom), so packs are never held for good.
@@ -474,6 +501,7 @@ Object.assign(IsoGame.prototype, {
     const d = (ms * (1 - (e.def.stunResist || 0)) * this.mods.rootDur) / (1 + 0.4 * e.rootN);
     if (!(now + d > (e.rootUntil || 0))) return;
     e.rootUntil = now + d;
+    if (this.mods.rootDur > 1) this.giftDid('deepRoots');
     if (src) e.slowBy = src;
     this.events.emit('td:root', { e, ms: d });
   },
@@ -499,12 +527,15 @@ Object.assign(IsoGame.prototype, {
       p.stacks = 0;
       p.dps = 0;
       p.blight = 0;
+      p.gift = this.giftNow; // begun by a gift: the damage of these doses is its doing
+      p.lent = n;
     }
     const cap = this.mods.poisonCap,
       s = src && src.eff;
     p.stacks = Math.min(cap, p.stacks + n);
     p.dps = Math.max(p.dps, dps);
     p.until = Math.max(p.until, now + dur * this.mods.dotDur);
+    p.own = Math.max(p.own || 0, now + dur); // how long it would last without Everburning
     p.src = src;
     if (s && s.blight) p.blight = Math.max(p.blight, s.blight);
     if (e.auras) e.auras.poison = p.until;
@@ -551,6 +582,8 @@ Object.assign(IsoGame.prototype, {
   // stronger one. e.burns holds the stacks; e.burn is their sum { dps, until, spread, stacks } for readers.
   applyBurn(e, dps, dur, spread = false, src = null, ramp = 0) {
     if (e.hp <= 0 || !(dps > 0) || !(dur > 0)) return;
+    const own = this.gameTime + dur,
+      gift = this.giftNow;
     dur *= this.mods.dotDur;
     spread = !!spread || this.mods.emberWind;
     const now = this.gameTime,
@@ -567,8 +600,10 @@ Object.assign(IsoGame.prototype, {
       if (until > slot.until) slot.until = until;
       slot.spread = slot.spread || !!spread;
       slot.ramp = ramp;
+      if (own > slot.own) slot.own = own;
+      if (!gift) slot.gift = null;
     } else if (list.length < this.mods.burnStacks) {
-      list.push({ src, dps, until, spread: !!spread, ramp, from: now });
+      list.push({ src, dps, until, spread: !!spread, ramp, from: now, own, gift });
     } else {
       let weak = list[0];
       for (let i = 1; i < list.length; i++)
@@ -580,9 +615,29 @@ Object.assign(IsoGame.prototype, {
         weak.spread = !!spread;
         weak.ramp = ramp;
         weak.from = now;
+        weak.own = own;
+        weak.gift = gift;
       }
     }
     this.syncBurn(e);
+    if (this.mods.tinder && list.length > 1 && !(e.tinderAt > now)) this.tinderBlast(e, src);
+  },
+
+  // Dry Tinder: the fires of two towers meet on a foe and go up at once, on it and on everyone close by.
+  tinderBlast(e, src) {
+    const T = GIFT.tinder,
+      dmg = e.burn.dps * this.mods.tinder,
+      { x, y } = e;
+    e.tinderAt = this.gameTime + T.rest;
+    this.events.emit('td:field', { kind: 'tinder', phase: 'burst', x, y, r: T.r, t: src, f: null });
+    this.asGift('dryTinder', () => {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const o = this.enemies[i];
+        if (o.hp <= 0 || o.leaked || o.travel < 0 || o.under) continue;
+        if ((o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) <= T.r * T.r) this.damageEnemy(o, dmg, 'fire', { src });
+      }
+    });
+    this.giftDid('dryTinder');
   },
 
   syncBurn(e) {
@@ -628,13 +683,16 @@ Object.assign(IsoGame.prototype, {
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       const ms = Math.min(span, b.until - from);
-      if (ms > 0 && e.hp > 0)
+      if (ms > 0 && e.hp > 0) {
+        this.giftNow = b.gift || (now > b.own ? 'everburning' : null);
         this.damageEnemy(
           e,
           (b.dps * (b.ramp ? Math.min(3, 1 + (b.ramp * (now - b.from)) / 1000) : 1) * ms) / 1000,
           'fire',
           DOT_HIT.to(b.src),
         );
+        this.giftNow = null;
+      }
       if (b.until > now) list[w++] = b;
     }
     list.length = w;
@@ -649,7 +707,15 @@ Object.assign(IsoGame.prototype, {
     if (p.acc < POISON_TICK) return;
     const ms = Math.min(p.acc, p.until - (now - p.acc));
     p.acc = 0;
-    if (ms > 0 && e.hp > 0) this.damageEnemy(e, (p.stacks * p.dps * ms) / 1000, 'nature', DOT_HIT.to(p.src));
+    if (ms > 0 && e.hp > 0) {
+      if (p.gift) {
+        this.giftNow = p.gift;
+        this.giftPart = Math.min(1, p.lent / p.stacks);
+      } else if (now > p.own) this.giftNow = 'everburning';
+      this.damageEnemy(e, (p.stacks * p.dps * ms) / 1000, 'nature', DOT_HIT.to(p.src));
+      this.giftNow = null;
+      this.giftPart = 1;
+    }
     if (now >= p.until) p.stacks = 0;
   },
 
@@ -781,7 +847,7 @@ Object.assign(IsoGame.prototype, {
     }
     if (paid) {
       this.addGold(paid);
-      this.showMsg(`The lamps earn ${paid} gold`, 1500);
+      this.showMsg(`Your Beacons earned ${paid} gold`, 1500);
     }
   },
 
@@ -822,7 +888,7 @@ Object.assign(IsoGame.prototype, {
     else if (Math.abs(a.c - b.c) + Math.abs(a.r - b.r) !== 1) out.reason = 'Towers must share an edge to fuse';
     else if (!a.nodes.includes('R') || !b.nodes.includes('R')) out.reason = 'Both towers need their first upgrade';
     else out.valid = true;
-    if (out.valid && this.gold < cost) out.reason = `Fusing costs ${cost}g (${cost - this.gold}g short)`;
+    if (out.valid && this.gold < cost) out.reason = `Fusing costs ${cost} gold (${cost - this.gold} more needed)`;
     out.ok = out.valid && this.gold >= cost;
     return out;
   },
@@ -833,13 +899,19 @@ Object.assign(IsoGame.prototype, {
     const add = Math.round(this.mods.fuseShare * computeStats(b.def, b.nodes).damage);
     const aura = AURA_OF[b.def.type];
     let s = `${a.def.name} keeps its upgrades and gains +${add} damage`;
-    s += aura ? `; its hits leave a ${AURA_LABEL[aura]} aura` : '';
+    s += aura ? `. Its hits also leave ${AURA_LABEL[aura]}` : '';
     if (b.def.type === 'fire' && a.def.type !== 'fire') s += ' and a small burn';
     if (b.def.type === 'ice' && a.def.type !== 'ice') s += ' and a light chill';
     if (b.def.type === 'nature' && a.def.type !== 'nature') s += ' and a drop of poison';
     s += '.';
     if (md && md.text) s += ' ' + md.text + '.';
-    return s;
+    return s + ' ' + this.fusionLoss(b) + '.';
+  },
+
+  // What the player gives up: the second tower goes, and so does everything bought for it.
+  fusionLoss(b) {
+    const n = b.nodes.length;
+    return `Uses up the ${b.def.name} tower and its ${n > 1 ? n + ' upgrades' : 'upgrade'}`;
   },
 
   canMerge(a, b) {
@@ -871,6 +943,7 @@ Object.assign(IsoGame.prototype, {
     a.xp += b.xp;
     for (const f of this.fields) if (f.t === b) f.until = 0;
     this.runStats.fusions++;
+    this.lastBuild = null; // undo would pay back all of an old tower that is in it now
     this.events.emit('td:merge', { a, b, result: a });
     this.releaseTower?.(b);
     this.towers = this.towers.filter((o) => o !== b);

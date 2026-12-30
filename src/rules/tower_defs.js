@@ -128,17 +128,17 @@ const TREES = {
     B2: {
       name: 'Volley',
       text: 'two arrows, fires 10% faster',
-      mods: { multishot: 2, multiDmg: 0.8, cooldownMul: 0.9 },
+      mods: { multishot: 2, multiDmg: 0.9, cooldownMul: 0.9 },
     },
     B3: {
       name: 'Arrowstorm',
-      text: 'three arrows, +20% damage',
-      mods: { multishot: 3, multiDmg: 0.85, damageMul: 1.2 },
+      text: 'three arrows, +40% damage',
+      mods: { multishot: 3, multiDmg: 0.95, damageMul: 1.4 },
     },
     B4: {
       name: 'Black Sky',
       text: 'every 4th volley hits an area',
-      mods: { rain: { every: 4, ms: 2000, r: 1.3, mul: 1.5 } },
+      mods: { rain: { every: 4, ms: 2000, r: 1.3, mul: 2 } },
     },
     C2: {
       name: 'Red Feather',
@@ -147,7 +147,7 @@ const TREES = {
     },
     C3: {
       name: 'Long Memory',
-      text: '+30% mark, jumps when foe dies',
+      text: 'now +30%, moves on if foe dies',
       mods: { damageMul: 1.4, mark: { mul: 1.3, ms: 4500 }, markLeap: true },
     },
     C4: { name: 'The Hunt', text: 'shoots when others hit its mark', mods: { hunt: 200, damageMul: 1.8 } },
@@ -159,19 +159,19 @@ const TREES = {
       text: '+35% damage, weakens armour',
       mods: { damageMul: 1.35, splashMul: 1.1, crack: 0.1 },
     },
-    A3: { name: 'Siege Mortar', text: '+50% damage, +0.6 range', mods: { damageMul: 1.5, rangeAdd: 0.6 } },
+    A3: { name: 'Siege Mortar', text: '+40% damage, +0.6 range', mods: { damageMul: 1.4, rangeAdd: 0.6 } },
     A4: {
       name: 'Earthshaker',
       text: 'every 3rd shell stuns foes',
-      mods: { quake: { every: 3, ms: 900 }, damageMul: 1.4 },
+      mods: { quake: { every: 3, ms: 900 }, damageMul: 1.25 },
     },
     B2: { name: 'Cluster', text: 'wider blast, fires 15% faster', mods: { splashAdd: 0.4, cooldownMul: 0.85 } },
     B3: {
       name: 'Carpet',
-      text: 'foes near it take 90% damage',
-      mods: { splashAdd: 0.25, splashPct: 0.9, damageMul: 1.15 },
+      text: 'foes at the edge take 90%',
+      mods: { splashAdd: 0.25, splashPct: 0.9, damageMul: 1.3 },
     },
-    B4: { name: 'Skipping Shell', text: 'shells bounce two more times', mods: { bounce: 2, bounceMul: 0.6 } },
+    B4: { name: 'Skipping Shell', text: 'shells bounce two more times', mods: { bounce: 2, bounceMul: 0.75 } },
     C2: {
       name: 'Powder Keg',
       text: 'lays mines, up to 3 at a time',
@@ -190,20 +190,24 @@ const TREES = {
   },
   frost: {
     R: { name: 'Chill', text: '+25% damage, stronger slow', mods: { damageMul: 1.25, slowAdd: 0.05 } },
-    A2: { name: 'Deep Freeze', text: 'stronger slow that lasts longer', mods: { slowAdd: 0.15, slowDurAdd: 1000 } },
+    A2: {
+      name: 'Deep Freeze',
+      text: 'stronger slow, +50% damage',
+      mods: { slowAdd: 0.15, slowDurAdd: 1000, damageMul: 1.5 },
+    },
     A3: {
       name: 'Glacier',
-      text: 'every 4th shot freezes a foe',
-      mods: { freezeEvery: 4, freezeMs: 900, damageMul: 1.5 },
+      text: 'every 3rd shot freezes a foe',
+      mods: { freezeEvery: 3, freezeMs: 1200, damageMul: 1.5 },
     },
     A4: {
       name: 'Heart of Winter',
       text: 'frozen foes explode on death',
-      mods: { freezeEvery: 3, freezeMs: 1100, iceBurst: { pct: 0.3, r: 1.4, ms: 800 }, damageMul: 2.4 },
+      mods: { freezeEvery: 3, freezeMs: 1300, iceBurst: { pct: 0.3, r: 1.4, ms: 800 }, damageMul: 1.8 },
     },
     B2: { name: 'Blizzard', text: '+0.8 range, slows nearby foes', mods: { rangeAdd: 0.8, aoeSlow: 1.0 } },
     B3: { name: 'Shatterfrost', text: 'next arrow or shell does x1.6', mods: { shatter: true, damageMul: 1.3 } },
-    B4: { name: 'Whiteout', text: 'slows and hurts all in range', mods: { whiteout: { mul: 0.4, slow: 0.5 } } },
+    B4: { name: 'Whiteout', text: 'slows and hurts all in range', mods: { whiteout: { mul: 0.6, slow: 0.5 } } },
     C2: { name: 'Black Ice', text: 'shots leave ice that slows', mods: { ice: { ms: 3000, r: 0.7, slow: 0.45 } } },
     C3: {
       name: 'Slick',
@@ -241,13 +245,13 @@ const TREES = {
     A2: { name: 'Forked', text: 'jumps to 2 more foes', mods: { chainAdd: 2 } },
     A3: {
       name: 'Tempest',
-      text: '2 more jumps, +25% damage',
-      mods: { chainAdd: 2, chainFalloff: 0.88, damageMul: 1.25 },
+      text: '2 more jumps, +40% damage',
+      mods: { chainAdd: 2, chainFalloff: 0.88, damageMul: 1.4 },
     },
     A4: {
       name: 'Endless Arc',
       text: 'can hit the same foe again',
-      mods: { chainAdd: 3, chainBack: true, damageMul: 1.45 },
+      mods: { chainAdd: 3, chainBack: true, damageMul: 1.7 },
     },
     B2: {
       name: 'Conductor',
@@ -265,7 +269,7 @@ const TREES = {
       mods: { sky: { every: 5, mul: 4, r: 0.8, ms: 900 }, damageMul: 1.2 },
     },
     C2: { name: 'Live Wire', text: 'strings a wire that burns foes', mods: { wire: { n: 1, dps: 18 } } },
-    C3: { name: 'Power Line', text: '2 wires, wired towers faster', mods: { wire: { n: 2, dps: 28, rate: 0.12 } } },
+    C3: { name: 'Power Line', text: '2 wires, linked towers speed up', mods: { wire: { n: 2, dps: 28, rate: 0.12 } } },
     C4: {
       name: 'Storm Grid',
       text: '4 wires that also stun foes',
@@ -278,7 +282,7 @@ const TREES = {
     A3: { name: 'Blight', text: 'poisoned foes take more damage', mods: { blight: 0.03, poisonDpsMul: 1.5 } },
     A4: {
       name: 'Nightshade',
-      text: 'at full poison, it explodes',
+      text: 'foes full of poison explode',
       mods: { burstPoison: { mul: 0.5, r: 1.2 }, poison: 3, poisonDpsMul: 1.5 },
     },
     B2: { name: 'Grasping Vines', text: 'every 3rd hit holds a foe', mods: { rootEvery: 3, rootMs: 1200 } },
@@ -313,8 +317,8 @@ const TREES = {
     A2: { name: 'Quick Flame', text: 'towers nearby fire 12% faster', mods: { liftRate: 0.12 } },
     A3: { name: 'Far Sight', text: 'now 18% faster, +0.4 range', mods: { liftRate: 0.18, liftRange: 0.4 } },
     A4: { name: 'Answering Bell', text: 'every 4th shot nearby repeats', mods: { liftEcho: 4 } },
-    B2: { name: 'Toll Lamp', text: '+50% gold from nearby kills', mods: { toll: 0.5 } },
-    B3: { name: 'Night Market', text: '+22 gold after every wave', mods: { market: 22 } },
+    B2: { name: 'Toll Lamp', text: '+75% gold from nearby kills', mods: { toll: 0.75 } },
+    B3: { name: 'Night Market', text: '+36 gold after every wave', mods: { market: 36 } },
     B4: {
       name: 'Golden Hour',
       text: '+12% of gold per wave, max 120',
@@ -386,6 +390,7 @@ function computeStats(def, nodes) {
     quake: null,
     bounce: 0,
     bounceMul: 0,
+    lastBounce: 0,
     mine: null,
     // frost: bursts, whiteout, road ice, avalanche. fire: growing burns, breath, heat, phoenix. lightning: returning arcs, sky bolts, wires.
     iceBurst: null,
@@ -455,6 +460,7 @@ function effectiveStats(t, weather, game) {
     s.range += b.range;
   }
   if (game && game.ruinStats) game.ruinStats(s, t);
+  if (game && game.groundStats) game.groundStats(s, t);
   s.reach = s.range; // a beacon's light: the weather does not shorten it
   const dm = weather.dmg[t.def.type];
   if (dm) s.damage *= dm;
@@ -496,7 +502,7 @@ const MERGE_DEFS = {
   'archer+lightning': { name: 'Spark Bow', special: 'static', text: 'Every 5th shot calls down a bolt' },
   'archer+thorn': { name: 'Briar Bow', special: 'pin', text: 'More range, hits flyers, 3rd shot holds' },
   'cannon+frost': { name: 'Shatter Shell', special: 'frostbomb', text: 'Explosions freeze foes for a moment' },
-  'cannon+fire': { name: 'Firebomb', special: 'pool', text: 'Explosions leave a fire pool (8 dps, 2 s)' },
+  'cannon+fire': { name: 'Firebomb', special: 'pool', text: 'Explosions leave fire on the road for 2 s' },
   'cannon+lightning': { name: 'Thunder Mortar', special: 'sparks', text: 'Each explosion throws sparks at 3 foes' },
   'cannon+thorn': { name: 'Seed Mortar', special: 'seeds', text: 'Explosions plant briars that hold foes' },
   'fire+frost': { name: 'Steam Vent', special: 'steam', text: 'A cone of steam that burns and slows 35%' },
@@ -504,7 +510,7 @@ const MERGE_DEFS = {
   'frost+thorn': { name: 'Winterbloom', special: 'numb', text: 'Three doses of poison freeze a foe' },
   'fire+lightning': { name: 'Plasma Coil', special: 'plasma', text: 'Every foe the lightning hits catches fire' },
   'fire+thorn': { name: 'Ember Briar', special: 'scatter', text: 'Dying foes pass on their fire and poison' },
-  'lightning+thorn': { name: 'Thunder Vine', special: 'quicken', text: 'Its hits make poison do its damage at once' },
+  'lightning+thorn': { name: 'Thunder Vine', special: 'quicken', text: 'Each hit adds 1 s of poison damage' },
 };
 function mergeDef(a, b) {
   return MERGE_DEFS[[a, b].sort().join('+')] || null;

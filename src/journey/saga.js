@@ -35,7 +35,7 @@
 //              achievements()       [{ id, name, text, secret, done, at, have, goal }]
 //              lastResult           what the last finished run brought (also stats.saga in td:end and showEndScreen):
 //                          { mode, island, difficulty, won, stars, newStars, embers, unlocked: [{ kind, id }],
-//                            achievements: [id], score, record (bool), best, story: [scene, ...] }
+//                            achievements: [id], goals: [id] (goals.js), score, record (bool), best, story: [scene, ...] }
 //              Show result.story in order after the end screen: victory or defeat first, then the epilogue when there is one.
 //
 // Events sent  td:story { id, kind, trigger, lines: [{ who, name, text }] }   show them one after another, never two at once
@@ -73,7 +73,7 @@
       epithet: 'The marsh',
       boss: 'tidemother',
       chart: { x: 0.36, y: 0.42 },
-      text: 'A marsh with a small town on stilts. The tide stopped when the lantern went out.',
+      text: 'A marsh with a small town on stilts. The tide has been wrong since the lantern went out.',
       gives: [{ kind: 'tower', id: 'thorn' }],
     },
     {
@@ -123,12 +123,7 @@
       text: 'times per run the last life is held and the foes are blown back',
     },
     leakGold: { op: 'max', def: 0, by: 'saga', text: 'a foe that gets through still pays its reward, as this share' },
-    sellBack: {
-      op: 'max',
-      def: 0.5,
-      by: 'saga',
-      text: 'share of its price a sold tower returns (ui: show this share)',
-    },
+    sellBack: { op: 'max', def: 0.5, by: 'combat.js', text: 'share of its price a sold tower returns' },
     earlyRecharge: { op: 'add', def: 0, by: 'saga', text: 'ms taken off every ability when a wave is called early' },
     flawlessHeal: { op: 'add', def: 0, by: 'saga', text: 'lives mended after a whole season without a leak' },
     freeFirstTower: { op: 'max', def: 0, by: 'saga', text: 'the first tower of the run is paid back' },
@@ -149,9 +144,13 @@
   };
 
   const DIFFICULTIES = {
-    story: { id: 'story', name: 'Story', text: 'Easy. Foes are softer and slower, and you start with more gold.' },
+    story: {
+      id: 'story',
+      name: 'Story',
+      text: 'Easy. Foes are weaker and slower, and you start with more gold and lives.',
+    },
     keeper: { id: 'keeper', name: 'Keeper', text: 'The normal difficulty.' },
-    hollow: { id: 'hollow', name: 'Hollow', text: 'Hard. Foes are tougher, and mistakes cost more.' },
+    hollow: { id: 'hollow', name: 'Hollow', text: 'Hard. Foes are tougher, and you start with fewer lives.' },
   };
 
   // ---------- the Keeper's Almanac ----------
@@ -178,7 +177,7 @@
       needs: ['lostProperty'],
       name: 'Swept Step',
       icon: 'heart',
-      text: 'A whole season without a leak gives back two lives.',
+      text: 'Let nobody through for a whole season, and you get two lives back.',
       lore: 'Sweep the step after every wave. I slipped on it twice.',
       effect: { flawlessHeal: 2 },
     },
@@ -203,7 +202,7 @@
       name: 'Spare Bricks',
       icon: 'ruin',
       text: 'The first ruin you repair in a run is paid back.',
-      lore: 'There is a pile of bricks behind the keep. Orrin never got round to using it.',
+      lore: 'There is a pile of bricks behind the keep. Use those first.',
       effect: { freeRepair: 1 },
     },
     {
@@ -214,7 +213,7 @@
       needs: ['gardenGate'],
       name: 'Spare Wick',
       icon: 'lantern',
-      text: 'Once a run, you survive losing your last life, and every foe is thrown back down the road.',
+      text: 'Once a run, when you lose your last life, you keep one, and every foe is pushed back down the road.',
       lore: 'There is a spare wick in the drawer. One.',
       effect: { secondWind: 1 },
     },
@@ -239,8 +238,8 @@
       needs: ['firstStone'],
       name: 'Good Company',
       icon: 'spark',
-      text: 'The first reaction of each kind in a wave pays a few coins.',
-      lore: 'Isolde and Cinder share a workbench now. It has a line down the middle.',
+      text: 'The first reaction of each kind in a wave pays 4 gold.',
+      lore: 'Frost and fire work better side by side. It took me years to try it.',
       effect: { reactionGold: 4 },
     },
     {
@@ -251,7 +250,7 @@
       needs: ['firstStone'],
       name: 'Old Hands',
       icon: 'medal',
-      text: 'Sell a tower, and the next one you build of that kind keeps its kills.',
+      text: 'Sell a tower, and the next one you build of that kind keeps its rank and its kills.',
       lore: 'Archers do not forget how to shoot because you moved them.',
       effect: { inheritKills: 1 },
     },
@@ -275,7 +274,7 @@
       needs: ['twinForge'],
       name: 'Solstice',
       icon: 'sun',
-      text: 'For the first seconds of every season, all towers fire a third faster.',
+      text: 'For the first 12 seconds of every season, all towers fire a third faster.',
       lore: 'First day of the season. Everybody works faster today.',
       effect: { solstice: 12000 },
     },
@@ -288,7 +287,7 @@
       needs: [],
       name: 'Early Riser',
       icon: 'clock',
-      text: 'Calling a wave early also takes time off every ability.',
+      text: 'Calling a wave early also makes every ability ready 8 seconds sooner.',
       lore: 'Got up at four to light the lantern. It was worth it.',
       effect: { earlyRecharge: 8000 },
     },
@@ -301,7 +300,7 @@
       name: 'The Fourth Card',
       icon: 'cards',
       text: 'You choose from one more gift each time.',
-      lore: 'There was a fourth card under the other three.',
+      lore: 'If you do not like the first three, ask what else there is.',
       effect: { boonExtra: 1 },
     },
     {
@@ -313,7 +312,7 @@
       name: 'Last Light',
       icon: 'candle',
       text: 'With five lives or fewer, abilities recharge twice as fast.',
-      lore: 'We always fight better when we are about to lose.',
+      lore: 'The oil was nearly gone, and I have never worked so fast.',
       effect: { lastLight: 1 },
     },
     {
@@ -337,7 +336,7 @@
       name: 'Open Hand',
       icon: 'hand',
       text: 'When a boss arrives, every ability is ready at once.',
-      lore: 'Boss sighted. Had everything ready this time.',
+      lore: 'Storm coming. I had everything ready the evening before.',
       effect: { bossReady: 1 },
     },
   ];
@@ -476,6 +475,7 @@
       storyTick: 0,
       tale: TALE,
       achievements: {}, // id -> date (ms)
+      goals: {}, // island -> { goal id: true }, see goals.js
       daily: {}, // 'YYYY-MM-DD' -> { score, won, wave }, the last 60 played
       dailyWins: 0, // days won, each counted once
       endless: {}, // island -> { wave, score, ms }
@@ -511,6 +511,10 @@
     p.storyTick = Math.max(0, num(raw.storyTick));
     if (isObj(raw.achievements))
       for (const id in raw.achievements) if (num(raw.achievements[id])) p.achievements[id] = raw.achievements[id];
+    if (isObj(raw.goals))
+      for (const { id } of ISLANDS)
+        for (const o of GOALS[id])
+          if (isObj(raw.goals[id]) && raw.goals[id][o.id]) (p.goals[id] || (p.goals[id] = {}))[o.id] = true;
     if (isObj(raw.daily))
       for (const k in raw.daily)
         if (/^\d{4}-\d\d-\d\d$/.test(k) && isObj(raw.daily[k]))
@@ -547,10 +551,11 @@
       }
     return p;
   }
-  // One ember for every star on every difficulty, one for each daily island won, one for every six endless waves past the twelfth.
+  // One ember for every star on every difficulty, one for each island goal, one for each daily island won, one for every six endless waves past the twelfth.
   function earned(p) {
     let n = p.dailyWins;
     for (const id in p.best) for (const d in p.best[id]) n += p.best[id][d].stars;
+    for (const id in p.goals) n += Object.keys(p.goals[id]).length;
     let far = 0;
     for (const id in p.endless) far = Math.max(far, p.endless[id].wave);
     return n + Math.max(0, Math.floor((far - 12) / 6));
@@ -647,6 +652,7 @@
       return this.save();
     },
     stars: starsOf,
+    goal: (island, id) => !!(P().goals[island] && P().goals[island][id]),
     see(kind, id) {
       const s = P().seen[kind];
       if (!s || !id || s[id]) return false;
@@ -800,7 +806,8 @@
     Run.resume = s;
     return Run;
   }
-  function snapshot(g) {
+  // left: { early, foes } when the next wave was called while foes still walked.
+  function snapshot(g, left = g.stragglers) {
     const S = g.saga;
     return {
       v: RUN_V,
@@ -815,15 +822,19 @@
       seed: g.mapSeed,
       wave: g.wave,
       gold: Math.round(g.gold),
+      dare: num(g.dareOn),
       lives: g.lives,
       ms: Math.round(g.gameTime),
       ruins: g.ruins.map((o) => o.level),
       boons: (g.boons || []).map((b) => b.id || b),
       offer: S.offerOpen,
       offerN: num(g.offerN) - (S.offerOpen ? 1 : 0),
+      streak: num(g.flawlessStreak),
       rerolls: num(g.boonRerolls),
       cds: COOLDOWNS.map((k) => num(g[k])),
       stats: g.runStats,
+      left: left || null,
+      end: { hist: g.endHist, gone: g.endGone, leaks: g.endLeaks }, // what the end board tells (end_ui.js)
       saga: S.keep,
       towers: g.towers.map((t) => ({
         k: t.key,
@@ -838,8 +849,55 @@
         d: Math.round(t.dmgTotal || 0),
         q: t.rank || 0,
         e: t.xp || 0,
+        w: t.grown || 0,
       })),
     };
+  }
+  const store = (g, left) => {
+    if (g.wave > 0 || g.towers.length) Store.write(RUN_KEY, JSON.stringify(snapshot(g, left)));
+  };
+  // The foes that still walked when the run was left, or null. What cannot be read is left out.
+  function stragglersOf(left) {
+    if (!isObj(left) || !Array.isArray(left.foes)) return null;
+    const foes = left.foes.filter(
+      (o) =>
+        isObj(o) &&
+        o.type !== 'boss' &&
+        Object.hasOwn(ENEMIES, o.type) &&
+        ['travel', 'lane', 'hp', 'max', 'shield', 'guard', 'purse'].every((k) => Number.isFinite(o[k])) &&
+        o.hp > 0 &&
+        (!o.elite || isObj(o.elite)),
+    );
+    return foes.length ? { early: Math.max(0, num(left.early)), foes } : null;
+  }
+  // Builds one saved tower again. Returns the gold to pay back when its place is no longer free.
+  function putBack(g, o) {
+    if (!isObj(o)) return 0;
+    const t = g.buildTower(o.k, o.c, o.r);
+    if (!t) return Math.max(0, num(o.s));
+    g.selTower = t;
+    for (const id of Array.isArray(o.n) ? o.n : []) g.purchaseId(id);
+    if (isObj(o.f)) {
+      t.fused = o.f;
+      t.merge = o.m;
+    }
+    if (o.t) t.target = o.t;
+    Object.assign(t, { spent: num(o.s, t.spent), kills: num(o.x), dmgTotal: num(o.d), born: g.gameTime });
+    if (o.q) t.rank = o.q;
+    if (o.e) t.xp = o.e;
+    if (o.w) t.grown = num(o.w);
+    g.refreshEff(t);
+    return 0;
+  }
+  // Takes over what was saved, field by field, where it is the same kind of thing as what the run has there.
+  function takeOver(to, from) {
+    if (!isObj(from)) return;
+    for (const k in from) {
+      const was = to[k],
+        v = from[k];
+      if (isObj(was)) to[k] = Object.assign({}, was, isObj(v) ? v : null);
+      else if (was === undefined || was === null || typeof v === typeof was) to[k] = v;
+    }
   }
   // Puts a saved run back through the rules' own methods. What no longer fits is refunded.
   function restore(g, s) {
@@ -848,7 +906,7 @@
     g.showMsg = () => {}; // no toast for each stone; the prototype's method comes back below
     let refund = 0;
     try {
-      for (const b of s.boons || []) {
+      for (const b of Array.isArray(s.boons) ? s.boons : []) {
         try {
           g.takeBoon?.(b, true);
         } catch (err) {
@@ -861,34 +919,25 @@
       g.ruins.forEach((o, i) => {
         o.level = Math.min(2, Math.max(0, Math.floor(num(Array.isArray(s.ruins) && s.ruins[i]))));
       });
-      for (const o of s.towers) {
-        const t = g.buildTower(o.k, o.c, o.r);
-        if (!t) {
-          refund += num(o.s);
-          continue;
+      for (const o of s.towers)
+        try {
+          refund += putBack(g, o);
+        } catch (err) {
+          console.error(err); // this one is lost, the others are not
         }
-        g.selTower = t;
-        for (const id of o.n || []) g.purchaseId(id);
-        if (o.f) {
-          t.fused = o.f;
-          t.merge = o.m;
-        }
-        if (o.t) t.target = o.t;
-        Object.assign(t, { spent: num(o.s, t.spent), kills: num(o.x), dmgTotal: num(o.d), born: g.gameTime });
-        if (o.q) t.rank = o.q;
-        if (o.e) t.xp = o.e;
-        g.refreshEff(t);
-      }
     } catch (err) {
       console.error(err);
     }
     delete g.showMsg;
     g.refreshBuffs?.();
+    if (g.hasBoon?.('oldGuard')) g.crownChampion(); // the towers and their kills came after the gift
     g.selTower = null;
     g.lastBuild = null;
     g.wave = num(s.wave);
+    g.dareOn = num(s.dare) === g.wave + 1 && g.dareFor?.(g.wave + 1) ? g.wave + 1 : 0;
     g.gold = num(s.gold) + refund;
     g.lives = num(s.lives, livesOf(g));
+    g.flawlessStreak = num(s.streak); // the next flawless wave pays for the ones before it
     g.gameTime = Math.max(g.gameTime, num(s.ms));
     for (const t of g.towers) t.born = g.gameTime;
     COOLDOWNS.forEach((k, i) => {
@@ -898,12 +947,20 @@
       g.offerN = num(s.offerN);
       g.boonRerolls = num(s.rerolls);
     } // an open offer comes back with the same cards
-    if (isObj(s.stats))
-      for (const k in s.stats)
-        if (isObj(s.stats[k])) g.runStats[k] = Object.assign({}, g.runStats[k], s.stats[k]);
-        else g.runStats[k] = s.stats[k];
-    if (isObj(s.saga)) Object.assign(S.keep, s.saga);
+    takeOver(g.runStats, s.stats);
+    takeOver(S.keep, s.saga);
+    const end = isObj(s.end) ? s.end : {},
+      hist = Array.isArray(end.hist)
+        ? end.hist.filter((p) => isObj(p) && Number.isFinite(p.wave) && Number.isFinite(p.lives) && p.wave <= g.wave)
+        : [];
+    if (hist.length) g.endHist = hist;
+    if (Array.isArray(end.gone)) g.endGone = end.gone.filter((o) => isObj(o) && TOWERS[o.key] && num(o.dmg) > 0);
+    if (isObj(end.leaks) && g.endLeaks)
+      for (const k in end.leaks)
+        if (isObj(end.leaks[k])) g.endLeaks[k] = { n: num(end.leaks[k].n), lives: num(end.leaks[k].lives) };
+    g.stragglers = stragglersOf(s.left);
     S.offerOpen = false;
+    g.goalSaid = null; // goals done before are not news
     g.lastClearAt = undefined;
     if (g.wave > 0) g.onWaveSeason?.(g.wave);
     S.restoring = g.restoring = false;
@@ -916,6 +973,9 @@
     }
     g.refreshHud?.();
     g.refreshPanel?.();
+    const n = g.stragglers ? g.stragglers.foes.length : 0;
+    if (n)
+      g.showMsg(`${n} foe${n > 1 ? 's' : ''} from wave ${g.wave} will walk on when wave ${g.wave + 1} starts`, 5000);
   }
 
   // ---------- achievements ----------
@@ -964,14 +1024,14 @@
       id: 'coldHands',
       on: 'end',
       name: 'Cold Hands',
-      text: 'Win any island on Hollow.',
+      text: 'Win any island on Hollow, the hardest difficulty.',
       test: (s, p, ev) => ev.won && Run.mode === 'campaign' && Run.difficulty === 'hollow',
     },
     {
       id: 'longestNight',
       on: 'end',
       name: 'The Longest Night',
-      text: 'Win all five islands on Hollow.',
+      text: 'Win all five islands on Hollow, the hardest difficulty.',
       ...counted(() => [ISLANDS.filter((i) => starsOf(i.id, 'hollow') > 0).length, 5]),
     },
     {
@@ -1021,7 +1081,7 @@
       id: 'quietSeason',
       on: 'clear',
       name: 'A Quiet Season',
-      text: 'Three waves in a row without a leak.',
+      text: 'Let nobody through for three waves in a row.',
       test: (s) => s.streak >= 3,
     },
     {
@@ -1046,7 +1106,13 @@
       text: 'Make every fusion there is, over as many runs as it takes.',
       ...counted((s, p) => [have(p.seen.fusions, FUSIONS_ALL), FUSIONS_ALL.length]),
     },
-    { id: 'journeywork', on: 'mastery', name: 'Journeywork', text: 'Bring a tower to its mastery.', test: () => true },
+    {
+      id: 'journeywork',
+      on: 'mastery',
+      name: 'Journeywork',
+      text: 'Upgrade a tower all the way to its mastery, the last upgrade.',
+      test: () => true,
+    },
     {
       id: 'threeMasters',
       on: 'mastery',
@@ -1071,7 +1137,7 @@
     {
       id: 'kettle',
       on: 'reaction',
-      name: 'Kitchen Weather',
+      name: 'Steam and Sparks',
       text: 'Set off five hundred reactions in all.',
       ...counted((s, p) => [p.counters.reactions, 500]),
     },
@@ -1086,7 +1152,7 @@
       id: 'seams',
       on: 'repair',
       name: 'Better Than New',
-      text: 'Improve all three old buildings in one run.',
+      text: 'Improve all three ruins in one run.',
       test: (s) => s.improved >= 3,
     },
     {
@@ -1099,7 +1165,7 @@
     {
       id: 'notToday',
       on: 'boss',
-      name: 'Not Past the Gate',
+      name: 'Far Enough',
       text: 'Stop a boss before the halfway mark of the road.',
       test: (s, p, ev) => ev.share < 0.5,
     },
@@ -1111,13 +1177,7 @@
       text: 'Kill the Kiln Giant with a frost tower.',
       test: (s, p, ev) => ev.boss === 'kiln' && !!ev.src && ev.src.key === 'frost',
     },
-    {
-      id: 'todaysPost',
-      on: 'end',
-      name: "Today's Post",
-      text: 'Win a daily island.',
-      test: (s, p) => p.dailyWins >= 1,
-    },
+    { id: 'todaysPost', on: 'end', name: 'Day Trip', text: 'Win a daily island.', test: (s, p) => p.dailyWins >= 1 },
     {
       id: 'regular',
       on: 'end',
@@ -1143,7 +1203,7 @@
       id: 'wellRead',
       on: 'perk',
       name: 'Well Read',
-      text: 'Fill in every page of the Almanac.',
+      text: 'Buy every upgrade in the Almanac.',
       ...counted((s, p) => [p.perks.length, PERKS.length]),
     },
   ];
@@ -1176,10 +1236,10 @@
   function perkState(id) {
     const k = perkOf(id),
       owned = P().perks;
-    if (!k) return { owned: false, can: false, reason: 'No such page' };
+    if (!k) return { owned: false, can: false, reason: 'No such upgrade' };
     if (owned.includes(id)) return { owned: true, can: false, reason: '' };
     if (k.needs.length && !k.needs.some((n) => owned.includes(n)))
-      return { owned: false, can: false, reason: 'First: ' + k.needs.map((n) => perkOf(n).name).join(' or ') };
+      return { owned: false, can: false, reason: `Buy ${k.needs.map((n) => perkOf(n).name).join(' or ')} first` };
     const short = k.cost - Profile.embers;
     return short > 0
       ? { owned: false, can: false, reason: `${short} more ember${short === 1 ? '' : 's'} needed` }
@@ -1278,6 +1338,7 @@
         firstPaid: false,
         heirs: {},
         lossesBefore: num(P().losses[Run.island]),
+        ...Goals.tally(),
       },
     });
     live = g;
@@ -1288,6 +1349,7 @@
       resume = Run.resume;
     Run.resume = null;
     if (Run.mode === 'campaign' && resume) Run.seed = null; // after this one, a restart rolls a new road again
+    Goals.watch(g, K);
     const see = (kind, id) => {
       if (S.record && Profile.see(kind, id)) award('seen');
     };
@@ -1322,6 +1384,7 @@
         K.firstPaid = true;
         refund(t.spent);
         t.spent = 0;
+        t.free = true;
       }
       if (mod('inheritKills') && K.heirs[t.key]) {
         const h = K.heirs[t.key];
@@ -1342,22 +1405,23 @@
       if (id[1] === '4' && S.record) award('mastery', { g, t });
       change();
     });
-    g.listen('td:sell', ({ t, refund: paid, full }) => {
+    g.listen('td:sell', ({ t, full }) => {
       if (full) {
         K.built = Math.max(0, K.built - 1);
         if (--K.kinds[t.key] <= 0) delete K.kinds[t.key];
-        if (K.firstPaid && !t.spent && mod('freeFirstTower')) K.firstPaid = false;
+        if (t.free) K.firstPaid = false;
       } // an undo
-      else {
-        refund(Math.max(0, t.spent * mod('sellBack') - paid));
-        if (mod('inheritKills') && t.kills > (K.heirs[t.key] ? K.heirs[t.key].kills : 0))
-          K.heirs[t.key] = { kills: t.kills, xp: t.xp || 0 };
-      }
+      if (mod('inheritKills') && t.kills > (K.heirs[t.key] ? K.heirs[t.key].kills : 0))
+        K.heirs[t.key] = { kills: t.kills, xp: t.xp || 0 };
       change();
     });
     g.listen('td:merge', ({ a, b }) => {
       see('fusions', [a.key, b.key].sort().join('+'));
-      if (mod('fusionRefund')) refund(Math.max(0, b.spent - b.def.cost) * mod('fusionRefund'));
+      if (mod('fusionRefund')) {
+        const back = Math.round(Math.max(0, b.spent - b.def.cost) * mod('fusionRefund'));
+        refund(back);
+        a.spent -= back; // a later sale does not pay it a second time
+      }
       if (S.record) {
         P().counters.fusions++;
         award('merge', { g });
@@ -1451,6 +1515,13 @@
       if (!final) change();
       g.refreshHud?.();
     });
+    // A wave starts: the last word on the time before it, also when it was called while foes still walked, or at once.
+    g.listen('td:waveLeave', ({ early, called }) => {
+      if (!S.record || !(S.unsaved || called)) return;
+      S.unsaved = false;
+      store(g, called ? { early, foes: g.walkers() } : undefined);
+    });
+    g.listen('td:dare', change);
     g.listen('td:boonOffer', () => {
       if (!S.restoring) {
         S.offerOpen = true;
@@ -1472,10 +1543,24 @@
     g.listen('postupdate', (time, delta) => {
       if (first) {
         first = false;
-        if (g.mods && g.mods.refund < mod('sellBack')) g.mods.refund = mod('sellBack'); // the rules then pay and show the right price themselves
-        if (resume) restore(g, resume);
-        else if (S.speaks)
-          for (const w of ['prologue', 'arrive']) if (Run.mode === 'campaign' || w === 'arrive') say(w, {}, 2);
+        // The first run of all: its first two waves have a mild sky, and calling early opens later (canCall).
+        g.firstRun = S.speaks && isFirst();
+        if (g.firstRun)
+          for (const w of [1, 2])
+            if (['fog', 'wind', 'storm'].includes(g.weatherPlan?.[w])) {
+              g.weatherPlan[w] = 'clear';
+              Waves.views.clear();
+            }
+        if (resume) {
+          Sfx.hushed = true;
+          try {
+            restore(g, resume);
+          } finally {
+            Sfx.hushed = false;
+          }
+        } else if (S.speaks)
+          // The very first run opens with the prologue alone. The crew introduces itself after the first wave (attachStory).
+          if (Run.mode !== 'campaign' || !say('prologue', {}, 2)) say('arrive', {}, 2);
       }
       const dt = g.gameTime - S.clock;
       S.clock = g.gameTime;
@@ -1493,7 +1578,7 @@
       if (S.saveIn < 400) return; // several quick purchases make one save
       S.saveIn = 0;
       S.unsaved = false;
-      if (g.wave > 0 || g.towers.length) Store.write(RUN_KEY, JSON.stringify(snapshot(g)));
+      store(g);
     });
     g.events.once('shutdown', () => {
       if (live === g) live = null;
@@ -1527,6 +1612,7 @@
         embers: 0,
         unlocked: [],
         achievements: [],
+        goals: [], // met for the first time
         score: score(stats),
         record: false,
         best: null,
@@ -1555,6 +1641,10 @@
             if (d === Run.difficulty) break;
           }
           delete p.losses[Run.island];
+          const done = p.goals[Run.island] || {};
+          res.goals = Goals.met(Run.island, g).filter((id) => !done[id]);
+          for (const id of res.goals) done[id] = true;
+          if (res.goals.length) p.goals[Run.island] = done;
         } else {
           p.losses[Run.island] = num(p.losses[Run.island]) + 1;
           if (!Object.keys(isle).length) delete p.best[Run.island];
@@ -1610,17 +1700,24 @@
   // ---------- who speaks when ----------
   // rank 2 always speaks, 1 needs a short silence before it, 0 a long one. Game time, so speed and pause are respected.
   const HUSH = [16000, 7000];
-  function say(trigger, ctx, rank = 0) {
+  // kind: 'aside' has a scene said in the corner, without stopping the game.
+  function say(trigger, ctx, rank = 0, kind = '') {
     const g = live,
       S = g && g.saga;
     if (!S || !S.speaks || S.restoring || !globalThis.Story) return null;
     if (rank < 2 && g.gameTime - num(S.saidAt, -1e9) < HUSH[rank]) return null;
     const out = Story.next(trigger, { wave: g.wave, lives: g.lives, season: num(g.season), ...ctx });
     if (!out) return null;
-    if (out.kind !== 'scene') S.saidAt = g.gameTime + (out.lines.length - 1) * 2500; // a scene holds the game, so no time passes in it
+    if (kind) out.kind = kind;
+    // A scene opens a few seconds after it is asked for and holds the game then. Until it is there nobody chats, least of all
+    // somebody who introduces himself in it.
+    S.saidAt = g.gameTime + (out.kind === 'scene' ? 5000 : (out.lines.length - 1) * 2500);
     g.events.emit('td:story', out);
     return out;
   }
+  // Hearthrock has not been won yet, and the crew has not been met.
+  const isFirst = () =>
+    Run.mode === 'campaign' && Run.island === 'hearthrock' && !P().best.hearthrock && Story.fresh('arrive', {});
   function attachStory(g) {
     const told = {}; // foes, towers and reactions already remarked on in this run
     const once = (key, fn) => {
@@ -1639,6 +1736,7 @@
         return;
       }
       if (def && def.boss) return;
+      if (wave === 1 && g.firstRun && say('prologueKing', {}, 2, 'aside')) return;
       turn++;
       if (early > 0 && turn % 2) say('early', {}, 0);
       else if (def && def.weatherKey !== 'clear' && turn % 2) say('weather', { weather: def.weatherKey }, 0);
@@ -1651,6 +1749,10 @@
         return;
       }
       if (e.affix) once('affix', () => say('affix', { affix: e.affix }, 1));
+      if (g.firstRun && g.wave === 1) {
+        Story.next('foe', { foe: e.type }); // Wren is telling whose army this is; her word on goblins would come late
+        return;
+      }
       if (Story.fresh('foe', { foe: e.type })) once('foe.' + e.type, () => say('foe', { foe: e.type }, 1));
     });
     g.listen('td:bossSpawn', ({ e }) => {
@@ -1671,8 +1773,10 @@
         say('lowLives', {}, 2);
       } else say('leak', {}, 0);
     });
-    g.listen('td:waveClear', ({ flawless, final, wave }) => {
-      if (!final) say(flawless ? 'flawless' : 'cleared', {}, wave % 2 ? 1 : 0);
+    g.listen('td:waveClear', ({ flawless, final, wave, called }) => {
+      if (wave === 1 && !called && Run.mode === 'campaign' && Run.island === 'hearthrock' && Story.fresh('arrive', {}))
+        say('arrive', {}, 2);
+      else if (!final && !called) say(flawless ? 'flawless' : 'cleared', {}, wave % 2 ? 1 : 0);
     });
     g.listen('td:build', ({ t }) => {
       if (Story.fresh('tower', { tower: t.key })) once('tower.' + t.key, () => say('tower', { tower: t.key }, 1));
@@ -1682,7 +1786,11 @@
       if (Story.fresh('reaction', { reaction: kind })) once('re.' + kind, () => say('reaction', { reaction: kind }, 1));
     });
     g.listen('td:mastery', ({ t }) => say('mastery', { tower: t.key }, 1));
-    g.listen('td:boon', () => say('boon', {}, 0));
+    g.listen('td:boon', () => {
+      const first = g.firstRun || !P().best.hearthrock;
+      if (first && Run.mode === 'campaign' && Run.island === 'hearthrock' && say('prologueSpring', {}, 2)) return;
+      say('boon', {}, 0);
+    });
     g.listen('td:ability', ({ kind, phase: ph }) => {
       if (ph === 'impact') say('ability', { ability: kind }, Story.fresh('ability', { ability: kind }) ? 1 : 0);
     });

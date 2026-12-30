@@ -26,6 +26,7 @@ Object.assign(IsoGame.prototype, {
     this.flawlessStreak = 0;
     this.lastClearAt = undefined;
     this.autoStartAt = undefined;
+    this.stragglers = null;
     this.revealUntil = 0; // game time until which every hidden foe is in sight (Dawnlight sets it: revealFoes)
     this.bannerAcc = 0;
   },
@@ -63,7 +64,7 @@ Object.assign(IsoGame.prototype, {
   // The def a foe fights with. Affixes, champions and bosses change the base numbers; shared defs are built once.
   foeDef(type, affix, elite, boss) {
     const base = ENEMIES[type];
-    if (boss) return bossDef(boss.id);
+    if (boss) return bossDef(boss.id, boss.lesser);
     if (!affix && !elite) return base;
     const store = foeDefs,
       key = type + '+' + affix;
@@ -93,6 +94,7 @@ Object.assign(IsoGame.prototype, {
     if (e.bannerUntil > this.gameTime) m *= 1 - e.bannerWard;
     if (e.affix === 'warded' && type !== 'phys') m *= AFFIXES.warded.elemental;
     if (type === 'phys' && this.foeMods.armor) m *= 1 - this.foeMods.armor;
+    if (e.staggerUntil > this.gameTime) m *= STAGGER.mul; // his spell was broken (bosses.js)
     if (e.crack > 0 && type === 'phys') m *= (1 - e.def.armor * (1 - e.crack)) / (1 - e.def.armor);
     return m;
   },
@@ -251,6 +253,7 @@ Object.assign(IsoGame.prototype, {
     }
     if (!(ms > 0)) return 0;
     t.silencedUntil = Math.max(t.silencedUntil || 0, this.gameTime + ms);
+    t.quiet = kind;
     this.events.emit('td:silence', { t, ms, e, kind });
     return ms;
   },

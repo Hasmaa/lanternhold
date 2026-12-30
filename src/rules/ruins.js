@@ -121,11 +121,15 @@ Object.assign(IsoGame.prototype, {
     this.refreshBuffs();
     if (!W3.on) this.redrawMap(); // the 3D world looks at the levels itself
     this.events.emit('td:repair', { o, kind: o.kind, level: o.level, cost, c: o.c, r: o.r });
-    this.showMsg(o.def.text(o.def.v[o.level - 1]), 2200);
+    if (!this.labelled(o)) this.showMsg(o.def.text(o.def.v[o.level - 1]), 2200);
     this.tileKey = '';
     this.refreshHud();
     this.refreshPanel();
     return true;
+  },
+  // The label under the mouse already says it all about this ruin.
+  labelled(o) {
+    return !!(this.live && !byFinger() && this.hover && this.hover.c === o.c && this.hover.r === o.r);
   },
   // Two clicks repair, so a slip of the hand costs nothing: the first says what it costs, the second pays.
   useRuin(o) {
@@ -147,7 +151,8 @@ Object.assign(IsoGame.prototype, {
       return;
     }
     this.ruinOffer = { o, until: this.time.now + 4000 };
-    this.showMsg(`Click again to ${o.level ? 'improve' : 'repair'} the ${name} for ${cost} gold`, 2400);
+    if (!this.labelled(o))
+      this.showMsg(handWords(`Click again to ${o.level ? 'improve' : 'repair'} the ${name} for ${cost} gold`), 2400);
   },
 
   // ---------- what they do ----------

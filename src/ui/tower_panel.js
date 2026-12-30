@@ -5,7 +5,20 @@
 // Part of the IsoGame scene: these methods are added to IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
 
-const TP = { W: 338, BRANCH: ['A', 'B', 'C'], KEYS: { A: 'Z', B: 'X', C: 'C' }, NODE_H: 42, GAP: 7 };
+// On an upright phone the panel is a sheet across the bottom, over the dock (see placeTowerPanel).
+const TP = {
+  get W() {
+    return UPRIGHT ? LW - 12 : 338;
+  },
+  BRANCH: ['A', 'B', 'C'],
+  KEYS: { A: 'Z', B: 'X', C: 'C' },
+  NODE_H: 42,
+  GAP: 7,
+};
+// Where a fusion tag may move when its own place is taken: [outwards, down], the shortest way first.
+const TAG_STEPS = [];
+for (let x = -260; x <= 260; x += 20) for (let y = -210; y <= 210; y += 14) TAG_STEPS.push([x, y]);
+TAG_STEPS.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 const BRANCH_INK = { R: 0xe0a94a, A: 0x7fb6e8, B: 0xf0954a, C: 0x86c97c };
 
 // Finds the best place for a w x h card. area: where it may stand. hard: rectangles it must not touch. soft: rectangles it
@@ -60,22 +73,22 @@ const TOWER_NUMBERS = [
   ['Marked', (s) => (s.mark ? s.mark.mul - 1 : 0), (v) => '+' + pct(v), 1],
   ['Heat', (s) => (s.stoke ? s.stoke.per * s.stoke.max : 0), (v) => '+' + pct(v), 1],
   ['Sprouts', (s) => (s.sprout ? s.sprout.max : 0), one, 1],
-  ['Sweep', (s) => (s.avalanche ? s.damage * s.avalanche.mul : 0), one, 1],
+  ['Avalanche', (s) => (s.avalanche ? s.damage * s.avalanche.mul : 0), one, 1],
   ['Repeats', (s) => s.liftEcho, (v) => '1 in ' + v, 1],
-  ['Toll', (s) => s.toll, (v) => '+' + pct(v), 1],
+  ['Kill gold', (s) => s.toll, (v) => '+' + pct(v), 1],
   ['Wave gold', (s) => s.market, one, 1],
   ['Interest', (s) => (s.interest ? s.interest.pct : 0), pct, 1],
   ['Blast', (s) => s.splash, one],
   ['Chains', (s) => s.chain, one],
   ['Slow', (s) => s.slow, pct],
-  ['Cracks', (s) => s.crack, pct],
+  ['Armour −', (s) => s.crack, pct],
   ['Bounces', (s) => s.bounce, one],
-  ['Stacks', (s) => (s.poison > 1 ? s.poison : 0), one],
+  ['Doses', (s) => (s.poison > 1 ? s.poison : 0), one],
   ['Ice slow', (s) => (s.ice ? s.ice.slow : 0), pct],
   ['Crit', (s) => (s.crit ? s.crit.chance : 0), pct],
   ['Stun', (s) => (s.stun ? s.stun.chance : 0), pct],
-  ['Lends dmg', (s) => s.lift, pct],
-  ['Lends rate', (s) => s.liftRate, pct],
+  ['Gives dmg', (s) => s.lift, pct],
+  ['Gives rate', (s) => s.liftRate, pct],
   ['Freeze', (s) => (s.freezeEvery ? s.freezeMs / 1000 : 0), (v) => one(v) + 's'],
   ['Root', (s) => (s.rootEvery ? s.rootMs / 1000 : 0), (v) => one(v) + 's'],
 ];
@@ -115,13 +128,39 @@ Object.assign(IsoGame.prototype, {
       txt = (x, y, s, size, o) => put(UIK.text(this, x, y, s, size, o));
     const cols = TP.BRANCH.filter((b) => NODE_IDS.some((id) => id[0] === b)),
       tiers = Math.max(...NODE_IDS.map((id) => NODE_TIER[id]));
-    const Y = { strip: 96, root: 142, tree: 142 + 40 + TP.GAP + 3 };
-    const treeEnd = Y.tree + (tiers - 1) * (TP.NODE_H + TP.GAP),
-      H = treeEnd + 40 + 48;
+    // On a phone on its side the plaques are higher, a finger's place each, and the head and the note give up the room for it.
+    const F = fingerPx(),
+      far = !UPRIGHT && F > TP.NODE_H + TP.GAP,
+      pitch = far ? F : TP.NODE_H + TP.GAP,
+      nodeH = Math.floor(pitch - TP.GAP);
+    const Y = far ? { strip: 91, root: 135, tree: 182 } : { strip: 96, root: 142, tree: 142 + 40 + TP.GAP + 3 };
+    const treeEnd = Y.tree + (tiers - 1) * pitch,
+      BH = UPRIGHT ? 44 : 34, // the two buttons at the foot
+      H = far ? 427 : treeEnd + 40 + 14 + BH;
     this.tp = { W, H, cols, tiers, Y, key: '', nodes: {}, x: 0, y: 0, tower: null, hover: null, sure: 0 };
     this.tpBack = put(
       this.add
-        .image(-UIK.PAD, -UIK.PAD, '')
+        .image(-UIK.PAD, -UIK.PAD, UIK.woodKey(this, W, H, 16))
+        .setOrigin(0)
+        .setScale(1 / PX),
+    );
+    // The glow behind the picture takes the colour of the tower. One board serves all of them: each would weigh 5 MB.
+    this.tpGlow = put(
+      this.add
+        .image(
+          0,
+          0,
+          UIK.bake(this, 'uitpglow', 140, 138, (x) => {
+            UIK.rr(x, 2, 2, W - 4, H - 4, 14);
+            x.clip();
+            x.fillStyle = UIK.rad(x, 54, 52, 84, [
+              [0, UIK.rgba(0xffffff, 0.4)],
+              [0.5, UIK.rgba(0xffffff, 0.14)],
+              [1, UIK.rgba(0xffffff, 0)],
+            ]);
+            x.fillRect(0, 0, 140, 138);
+          }),
+        )
         .setOrigin(0)
         .setScale(1 / PX),
     );
@@ -140,15 +179,17 @@ Object.assign(IsoGame.prototype, {
     this.tpLine = txt(106, 39, '', 12, { color: UI.accent, bold: true });
     this.tpFacts = txt(106, 57, '', 12, { color: UI.sub, leading: 2 });
     this.tpClose = this.makeButton(
-      W - 38,
-      10,
+      W - (UPRIGHT ? 48 : 38),
+      UPRIGHT ? 8 : 10,
       '',
       () => {
         this.selTower = null;
         this.refreshPanel();
       },
       0,
-      { w: 28, h: 28, icon: 'close', iconSize: 13, parent: box },
+      UPRIGHT
+        ? { w: 40, h: 40, icon: 'close', iconSize: 16, parent: box, room: [8, 8, 8, 8] }
+        : { w: 28, h: 28, icon: 'close', iconSize: 13, parent: box, room: [18, 10, 10, 18] },
     );
     // Numbers, four cells side by side.
     put(UIK.panel(this, P, Y.strip, W - P * 2, 39, 'slot', 0, 8));
@@ -164,20 +205,14 @@ Object.assign(IsoGame.prototype, {
       const i = cols.indexOf(id[0]);
       if (id === 'R') this.tp.nodes.R = this.makeNode(id, P, Y.root, W - P * 2, 40);
       else if (i >= 0)
-        this.tp.nodes[id] = this.makeNode(
-          id,
-          P + i * (nw + TP.GAP),
-          Y.tree + (NODE_TIER[id] - 2) * (TP.NODE_H + TP.GAP),
-          nw,
-          TP.NODE_H,
-        );
+        this.tp.nodes[id] = this.makeNode(id, P + i * (nw + TP.GAP), Y.tree + (NODE_TIER[id] - 2) * pitch, nw, nodeH);
     }
     // One line of explanation under the tree, then the two actions.
     this.tpNote = txt(P + 4, treeEnd, '', 12, { color: UI.ink, wrap: W - P * 2 - 8, leading: 1 });
     const half = (W - P * 2 - 8) / 2;
     this.tpAim = this.makeButton(
       P,
-      H - 46,
+      H - BH - 12,
       'Aim',
       () => {
         this.cycleTarget();
@@ -185,15 +220,25 @@ Object.assign(IsoGame.prototype, {
         this.refreshPanel();
       },
       0,
-      { w: half, h: 34, size: 13, icon: 'aim', iconSize: 16, parent: box, hint: 'Which foe it fires at first' },
+      {
+        w: half,
+        h: BH,
+        size: 13,
+        icon: 'aim',
+        iconSize: 16,
+        parent: box,
+        room: [4, 10, 4, 12],
+        hint: 'Which foe it fires at first',
+      },
     );
-    this.tpSell = this.makeButton(P + half + 8, H - 46, 'Sell', () => this.askSell(), 0, {
+    this.tpSell = this.makeButton(P + half + 8, H - BH - 12, 'Sell', () => this.askSell(), 0, {
       w: half,
-      h: 34,
+      h: BH,
       size: 13,
       icon: 'bag',
       iconSize: 16,
       parent: box,
+      room: [4, 10, 4, 12],
       hint: 'Sell this tower  [Del]',
     });
     this.fuseTags = [];
@@ -225,18 +270,17 @@ Object.assign(IsoGame.prototype, {
     n.desc = wide ? UIK.text(this, x + 12, y + 28, '', 12, { color: UI.sub, origin: [0, 0.5] }) : null;
     n.cost = UIK.text(this, 0, 0, '', 12, { bold: true, color: UI.accent, origin: [0, 0.5] });
     n.icon = this.add.image(0, 0, UIK.iconKey(this, 'coin', 12)).setScale(0.5 / PX);
-    const g = TP.GAP / 2; // the zones meet, so the way from one plaque to the next never crosses a gap
-    n.zone = this.add
-      .zone(x - g, y - g, w + TP.GAP, h + TP.GAP)
-      .setOrigin(0)
-      .setInteractive({ useHandCursor: true });
+    const g = TP.GAP / 2, // the zones meet, so the way from one plaque to the next never crosses a gap
+      z = fingerBox(x - g, y - g, w + TP.GAP, h + TP.GAP, [0, wide ? 12 : 0, 0, 0]);
+    n.zone = this.add.zone(z.x, z.y, z.w, z.h).setOrigin(0).setInteractive({ useHandCursor: true });
     box.add([n.back, n.name, ...(n.desc ? [n.desc] : []), n.cost, n.icon, n.zone]);
     n.zone.on('pointerover', () => {
+      if (byFinger()) return; // a finger does not hover: see pressNode
       this.tp.hover = id;
       this.tp.key = '';
     });
     n.zone.on('pointerout', () => {
-      if (this.tp.hover === id) {
+      if (!byFinger() && this.tp.hover === id) {
         this.tp.hover = null;
         this.tp.key = '';
       }
@@ -314,20 +358,27 @@ Object.assign(IsoGame.prototype, {
     return other && other[0] !== id[0] ? 'shut' : 'later';
   },
 
-  pressNode(id) {
+  pressNode(id, key = false) {
     const t = this.selTower;
     if (!t || this.uiBusy()) return;
+    // With a finger the first tap shows what the upgrade changes, the second buys it. A key buys at once.
+    if (!key && byFinger() && this.tp && this.tp.hover !== id) {
+      this.tp.hover = id;
+      this.tp.key = '';
+      return;
+    }
     const look = this.nodeLook(t, id, availableNodes(t)),
       short = this.upgradeCost(t, id) - this.gold;
     if (look === 'buy') {
       this.purchaseId(id);
+      if (byFinger() && this.tp) this.tp.hover = null;
       if (this.side3D) {
         this.side3D.kick = 14;
         this.side3D.flash = 1;
       }
     } else if (look === 'poor') this.showMsg(`${short} more gold needed`, 900, 'error');
-    else if (look === 'later') this.showMsg(`First: ${TREES[t.key][NODE_PARENT[id]].name}`, 900, 'error');
-    else if (look === 'shut') this.showMsg('This tower follows another branch', 900, 'error');
+    else if (look === 'later') this.showMsg(`Buy ${TREES[t.key][NODE_PARENT[id]].name} first`, 900, 'error');
+    else if (look === 'shut') this.showMsg('This tower is on another path', 900, 'error');
     if (this.tp) this.tp.key = '';
   },
   // Z, X and C: the next upgrade of the left, middle or right branch (or the first one, which all branches share).
@@ -336,8 +387,8 @@ Object.assign(IsoGame.prototype, {
     if (!t || this.uiBusy()) return;
     const open = availableNodes(t),
       id = open.includes('R') ? 'R' : open.find((n) => n[0] === b);
-    if (id) this.pressNode(id);
-    else if (t.nodes.length) this.pressNode(NODE_IDS.find((n) => n[0] === b && !t.nodes.includes(n)) || 'R');
+    if (id) this.pressNode(id, true);
+    else if (t.nodes.length) this.pressNode(NODE_IDS.find((n) => n[0] === b && !t.nodes.includes(n)) || 'R', true);
   },
   nextTower(step) {
     if (this.uiBusy() || !this.towers.length) return;
@@ -374,7 +425,15 @@ Object.assign(IsoGame.prototype, {
       p.hover = null;
       p.sure = 0;
       p.key = '';
+      // Writing all ten plaques takes a slow tablet 50 ms, so another tower's plaques are filled in turn, a few a frame.
+      p.wait = t && this.live ? Object.keys(p.nodes) : [];
+      for (const n of p.wait) {
+        const q = p.nodes[n];
+        q.key = '';
+        for (const o of [q.name, q.desc, q.cost, q.icon]) if (o) o.setAlpha(0);
+      }
       this.events.emit('td:select', { t });
+      if (UPRIGHT && this.camBox) this.showAbovePanel(t);
       if (!t) {
         this.uiRect('tower', 0, 0, 0, 0);
         if (this.side3D) this.side3D.on = false;
@@ -422,7 +481,7 @@ Object.assign(IsoGame.prototype, {
       t.eff.cooldown,
       t.eff.range,
     ].join('/');
-    if (key === p.key) return;
+    if (key === p.key && !(p.wait && p.wait.length)) return;
     p.key = key;
     p.slow = slow;
     this.fillTowerPanel(t, open, still, sure);
@@ -442,7 +501,7 @@ Object.assign(IsoGame.prototype, {
         }
         return o;
       };
-    this.tpBack.setTexture(UIK.woodKey(this, W, p.H, 16, { accent: t.def.color, ax: 54, ay: 52, ar: 84 }));
+    this.tpGlow.setTint(t.def.color);
     const name = t.fused ? t.fused.name : t.def.name,
       tree = TREES[t.key];
     set(this.tpName, name);
@@ -465,9 +524,9 @@ Object.assign(IsoGame.prototype, {
     );
     const lent =
       t.buffs && t.buffs.dmg
-        ? `  ·  beacon +${Math.round(t.buffs.dmg * 100)}%`
+        ? `  ·  Beacon +${Math.round(t.buffs.dmg * 100)}%`
         : next && t.xp !== undefined
-          ? `  ·  ${next.name} in ${Math.ceil(Math.max(1, next.xp - t.xp))}`
+          ? `  ·  ${Math.ceil(Math.max(1, next.xp - t.xp))} more to ${next.name}`
           : '';
     set(
       this.tpFacts,
@@ -503,7 +562,9 @@ Object.assign(IsoGame.prototype, {
     });
     // The tree.
     const g = this.tpLinks.clear(),
-      looks = {};
+      looks = {},
+      wait = p.wait || [];
+    wait.splice(0, 4);
     for (const n in p.nodes) looks[n] = this.nodeLook(t, n, open);
     for (const n in p.nodes) {
       const par = p.nodes[NODE_PARENT[n]],
@@ -519,7 +580,7 @@ Object.assign(IsoGame.prototype, {
           q.y + 1,
         );
       }
-      this.fillNode(q, tree[n], looks[n], t, this.tp.hover === n);
+      if (!wait.includes(n)) this.fillNode(q, tree[n], looks[n], t, this.tp.hover === n);
     }
     // One line of help.
     let note = '',
@@ -527,22 +588,33 @@ Object.assign(IsoGame.prototype, {
     if (node) {
       const lead =
         looks[id] === 'shut'
-          ? 'Locked: this tower took another branch. '
+          ? 'Locked. This tower is on another path. '
           : looks[id] === 'later'
             ? `After ${tree[NODE_PARENT[id]].name}. `
             : '';
-      note = `${node.name}: ${node.text}${lead ? '\n' + lead.trim() : ''}`;
+      const act =
+        byFinger() && looks[id] === 'buy'
+          ? 'Tap again to buy.'
+          : byFinger() && looks[id] === 'poor'
+            ? `${this.upgradeCost(t, id) - this.gold} more gold needed.`
+            : lead.trim();
+      note = `${node.name}: ${node.text}${act ? '\n' + act : ''}`;
       ink = UI.ink;
-    } else if (this.fuseTags.some((f) => f.on))
-      note = 'A neighbour can fuse with this tower: press the violet tag above it.';
+    } else if (this.fuseTags.some((f) => f.on)) note = 'A neighbour can fuse with this tower: press its violet tag.';
     else if (t.fused) {
       const d = typeof mergeDef === 'function' && mergeDef(t.key, t.fused.with);
-      note = d && d.text ? `${d.name}: ${d.text}` : 'Its hits carry the element of its partner.';
-    } else if (!open.length) note = 'Fully upgraded.';
+      note = d && d.text ? `${d.name}: ${d.text}` : "Its hits also have the other tower's effect.";
+    } else if (this.groundAt(t.c, t.r) && t.nodes.length) {
+      const o = this.groundAt(t.c, t.r);
+      note = `${o.def.name}: ${UIK.lower(this.groundText(o, t.key, t)).replace('\n', '. ')}`;
+    } else if (t.nodes.length && this.matesOf(t).length) note = this.partnerText(this.matesOf(t)).join('\n');
+    else if (!open.length) note = 'Fully upgraded.';
     else
       note = t.nodes.length
-        ? 'Point at an upgrade to see what it changes.'
-        : 'Buy the first upgrade, then choose a branch and follow it to its mastery.';
+        ? byFinger()
+          ? 'Tap an upgrade to see what it changes.'
+          : 'Point at an upgrade to see what it changes.'
+        : 'Buy the first upgrade, then choose one of three paths.';
     set(this.tpNote, note, ink);
     this.tpAim.setText('Aim: ' + (TARGET_LABEL[t.target || 'first'] || TARGET_LABEL.first));
     this.tpSell
@@ -590,7 +662,7 @@ Object.assign(IsoGame.prototype, {
       .setAlpha(dim);
     const cw = Number(q.cost.width) || 20,
       iw = mark ? 16 : 0,
-      cy = wide ? q.y + q.h / 2 : q.y + 30;
+      cy = wide ? q.y + q.h / 2 : q.y + Math.round(q.h * 0.71);
     const x = wide ? q.x + q.w - 12 - cw - iw : q.x + q.w / 2 - (cw + iw) / 2;
     q.icon.setVisible(!!mark);
     if (mark)
@@ -599,7 +671,7 @@ Object.assign(IsoGame.prototype, {
         .setPosition(x + 6, cy)
         .setAlpha(dim);
     q.cost.setPosition(Math.round((x + iw) * PX) / PX, cy);
-    if (!wide) UIK.snap(q.name, q.x + q.w / 2, q.y + 13);
+    if (!wide) UIK.snap(q.name, q.x + q.w / 2, q.y + Math.round(q.h * 0.31));
     if (q.zone.input) q.zone.input.cursor = look === 'buy' ? 'pointer' : 'default';
   },
 
@@ -608,6 +680,12 @@ Object.assign(IsoGame.prototype, {
     const t = this.tp.tower,
       p = this.tp,
       a = { x: 0, y: 0, k: 1 };
+    if (UPRIGHT) {
+      p.view = this.viewKey();
+      this.tpBox.setPosition((p.x = 6), (p.y = LH - p.H - 6));
+      this.uiRect('tower', p.x, p.y, p.W, p.H);
+      return;
+    }
     if (!t || !this.uiPoint(proj(t.x, t.y).sx, proj(t.x, t.y).sy, a)) {
       this.tpBox.setPosition((p.x = LW - p.W - 12), (p.y = HUD_H + 8));
       return;
@@ -643,7 +721,7 @@ Object.assign(IsoGame.prototype, {
       at = UIK.placeCard({
         w: p.W,
         h: p.H,
-        area: { x: 10, y: top, w: LW - 20, h: Math.max(p.H, this.dock.y - 8 - top) },
+        area: { x: 10, y: Math.min(top, LH - p.H - 2), w: LW - 20, h: Math.max(p.H, this.dock.y - 8 - top) },
         hard,
         soft,
         near,
@@ -667,20 +745,7 @@ Object.assign(IsoGame.prototype, {
     const p = this.tp;
     if (!p || !p.tower) return;
     const at = this.tagAt || (this.tagAt = { x: 0, y: 0 });
-    for (const f of this.fuseTags) {
-      if (!f.on) continue;
-      const s = proj(f.t.x, f.t.y);
-      this.uiPoint(s.sx, s.sy - 70, at);
-      const y = Math.max(HUD_H + 20, at.y),
-        h = f.w / 2 + 8;
-      let x = Phaser.Math.Clamp(at.x, h, LW - h);
-      if (y > p.y - 18 && y < p.y + p.H + 18 && x + h > p.x && x - h < p.x + p.W) {
-        const R = p.x + p.W + h,
-          l = p.x - h;
-        x = l < h || (R <= LW - h && R - x < x - l) ? R : l;
-      } // beside the panel, not under it
-      f.box.setPosition(Math.round(x * PX) / PX, Math.round(y * PX) / PX);
-    }
+    this.stepFuseTags(p.tower);
     const view = this.viewKey();
     if (view === p.view || this.panState) return;
     if (view !== p.seenView) {
@@ -695,7 +760,61 @@ Object.assign(IsoGame.prototype, {
     this.placeTowerPanel(false);
   },
 
-  // The violet tags over neighbours that can fuse with t: the result's name and its price. Two presses fuse.
+  // Every tag stands outside its neighbour, seen from the selected tower: the four neighbours lie in four corners, so the tags go
+  // to four sides. Where something is in the way a tag takes the nearest free place. A line leads from it to its tower.
+  stepFuseTags(t) {
+    const on = this.fuseTags.filter((f) => f.on);
+    if (!on.length) return;
+    const a = this.tagAt,
+      s0 = proj(t.x, t.y),
+      placed = [];
+    const taken = (x, y, f) => {
+      const w = f.w / 2 + 3,
+        h = f.h / 2 + 1;
+      if (x - w < 6 || x + w > LW - 6 || y - h < HUD_H || y + h > (UPRIGHT ? this.tp.y : this.dock.y) - 2) return true;
+      const hits = (q) => x + w > q.x && x - w < q.x + q.w && y + h > q.y && y - h < q.y + q.h;
+      for (const n in this.uiRects) {
+        if (n === 'foe' && !this.foeCard?.box.visible) continue; // the open panel hides that card
+        if (!this.uiRects[n].off && hits(this.uiRects[n])) return true;
+      }
+      return placed.some(hits);
+    };
+    for (const f of on) {
+      const s = proj(f.t.x, f.t.y),
+        side = Math.sign(s.sx - s0.sx) || 1,
+        low = s.sy > s0.sy;
+      this.uiPoint(s.sx, s.sy - (low ? 14 : 34), a);
+      f.mx = a.x;
+      f.my = a.y;
+      this.uiPoint(s.sx, s.sy - (low ? -6 : 62), a);
+      const x0 = a.x + side * (f.w / 2 - 14),
+        y0 = low ? a.y + f.h / 2 : Math.min(a.y, f.my - 34), // the dot stays in sight
+        go = TAG_STEPS.find(([dx, dy]) => !taken(x0 + dx * side, y0 + dy, f)) || [0, 0],
+        x = x0 + go[0] * side,
+        y = y0 + go[1];
+      placed.push({ x: x - f.w / 2, y: y - f.h / 2, w: f.w, h: f.h });
+      const k = f.x === undefined || this.reduced() ? 1 : 0.3; // it glides to a new place
+      f.x = k === 1 ? x : f.x + (x - f.x) * k;
+      f.y = k === 1 ? y : f.y + (y - f.y) * k;
+      f.box.setPosition(Math.round(f.x * PX) / PX, Math.round(f.y * PX) / PX);
+      // From the edge of the tag to a dot on the tower.
+      const mx = f.mx - f.box.x,
+        my = f.my - f.box.y,
+        ex = Phaser.Math.Clamp(mx, 16 - f.w / 2, f.w / 2 - 16),
+        ey = Phaser.Math.Clamp(my, -12, 12),
+        l = f.line.clear();
+      for (const [w, c] of [
+        [6, 0x1a0d26],
+        [3, 0xb995ff],
+      ])
+        l.lineStyle(w, c, 1)
+          .lineBetween(ex, ey, mx, my)
+          .fillStyle(c, 1)
+          .fillCircle(mx, my, w === 6 ? 7.5 : 5.5);
+    }
+  },
+
+  // The violet tags of neighbours that can fuse with t: the result's name and its price. Two presses fuse.
   setFuseTags(t) {
     const list =
         t && !t.fused && this.mergeInfo ? this.towers.filter((o) => o !== t && this.canMerge(t, o)).slice(0, 4) : [],
@@ -728,11 +847,11 @@ Object.assign(IsoGame.prototype, {
         { rim: 0xa47bff, accent: 0x8b5cf0, ar: 60, ax: 20, ay: 14, rivets: false },
         0,
       );
-      const zone = this.add
-        .zone(-w / 2, -14, w, 28)
-        .setOrigin(0)
-        .setInteractive({ useHandCursor: true });
+      const z = fingerBox(-w / 2, -14, w, 28, [0, 20, 0, 20]),
+        line = this.add.graphics();
+      const zone = this.add.zone(z.x, z.y, z.w, z.h).setOrigin(0).setInteractive({ useHandCursor: true });
       box.add([
+        line,
         back,
         UIK.icon(this, 'gem', -w / 2 + 16, 0, 16, 0),
         label,
@@ -740,7 +859,7 @@ Object.assign(IsoGame.prototype, {
         cost,
         zone,
       ]);
-      f = P[i] = { box, w, key, t: o, on: true, sure: 0, label };
+      f = P[i] = { box, w, h: z.h, line, key, t: o, on: true, sure: 0, label };
       zone.on('pointerover', () => {
         this.hover = null;
         this.showHint(
@@ -761,6 +880,7 @@ Object.assign(IsoGame.prototype, {
         if (f.sure < this.time.now) {
           f.sure = this.time.now + 2500;
           label.setText('Fuse?');
+          if (o.nodes.length > 1) this.showMsg(this.fusionLoss(o), 1600);
           this.time.delayedCall(2500, () => {
             if (label.active) label.setText(info.name);
           });

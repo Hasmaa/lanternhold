@@ -19,6 +19,7 @@ globalThis.ECONOMY = {
   clear: { base: 15, perWave: 3 },
   flawless: { share: 0.5, streak: 0.1, max: 1 },
   early: { base: 12, perWave: 3, fullMs: 4000, fadeMs: 14000 },
+  call: { times: 2.2, left: 1 }, // while foes still walk: x the early pay, and the share of their own worth
 };
 
 // Roads. A path holds one road, or several in path.lanes (each { points, lens, total }). Lane numbers from AIR_LANE up are
@@ -96,9 +97,19 @@ Object.assign(IsoGame.prototype, {
 
   // Starts the next authored wave: its season, weather, HP scale and spawn queue (td:waveStart).
   startWave() {
-    if (this.over || this.ending || this.choosing || this.waveActive || this.wave >= TOTAL_WAVES || this.settingsOpen)
+    const calling = this.canCall();
+    if (
+      this.over ||
+      this.ending ||
+      this.choosing ||
+      (this.waveActive && !calling) ||
+      this.wave >= TOTAL_WAVES ||
+      this.settingsOpen
+    )
       return;
-    const early = this.autoCalling ? 0 : this.earlyBonus(); // read it before the clock and the wave number move on
+    const early = this.autoCalling ? 0 : this.earlyBonus(), // read it before the clock and the wave number move on
+      closed = calling ? this.closeWave(true) : 0;
+    this.events.emit('td:waveLeave', { wave: this.wave, early, called: calling }); // the run is saved here (saga.js)
     this.leaksThisWave = 0; // reset only when a wave really starts (calling early mid-wave must not wipe the leak count)
     this.killsThisWave = 0;
     this.wave++;
@@ -110,11 +121,12 @@ Object.assign(IsoGame.prototype, {
     if (early > 0) {
       this.gold += early;
       this.runStats.earned += early;
-      this.showMsg(`Called early: +${early} gold`, 1200);
+      // The button has named the sum and its coins fly. Only the pay for the old wave, which gets no banner, is news.
+      if (closed) this.showMsg(`Wave ${this.wave - 1}: +${closed} gold. Called early: +${early} gold`, 1200);
     }
     const def = this.waveDef(this.wave);
     this.waveHpScale = hpMul(this.wave) * (def ? def.toughness : 1) * this.foeMods.hp * this.roadHp;
-    this.queue = waveSpec(this.wave);
+    this.queue = this.withDare(this.wave, waveSpec(this.wave));
     this.weather = weatherForWave(this.wave);
     for (const t of this.towers) {
       this.refreshEff(t);
@@ -127,13 +139,76 @@ Object.assign(IsoGame.prototype, {
       this.showMsg(`Wave ${this.wave}: ${def ? def.name : ''}  |  ${this.weather.name}: ${this.weather.desc}`, 2000);
       if (def && def.boss) this.showBanner(def.boss.name.toUpperCase(), '#ff6b5b');
     }
+    if (this.stragglers) this.bringBack();
     Sfx.play('wave');
     if (final && !Sfx.off.horns) Sfx.horn(110, 1.2, 0.14);
     this.refreshHud();
   },
 
+  // Whether the next wave may be called while this one still walks: everything has come out, and it is not the last wave of a
+  // season (then a gift, a new season or a boss is due, and those want an empty road).
+  canCall() {
+    return (
+      this.waveActive &&
+      !this.over &&
+      !this.ending &&
+      !this.choosing &&
+      !this.queue.length &&
+      this.enemies.length > 0 &&
+      this.wave % 3 !== 0 &&
+      !(this.wave <= 3 && this.firstRun) && // in the very first run it opens after the first gift, when Lumen explains it (coach.js)
+      this.wave < TOTAL_WAVES &&
+      !this.enemies.some((e) => e.type === 'boss')
+    );
+  },
+
+  // A run left after an early call goes on just before that call's wave (saga.js). this.stragglers = { early, foes } are then the
+  // foes that still walked: they come back where they were, as hurt as they were, when the wave starts, and the call pays what it paid.
+  walkers() {
+    return this.enemies
+      .filter((e) => e.hp > 0 && !e.leaked && !e.boss)
+      .map((e) => ({
+        type: e.type,
+        travel: e.travel,
+        lane: e.lane,
+        hp: e.hp,
+        max: e.maxHp,
+        shield: e.shield,
+        guard: e.shieldMax,
+        affix: e.affix,
+        elite: e.elite,
+        purse: e.purse || 0,
+      }));
+  },
+  bringBack() {
+    const list = this.stragglers.foes;
+    this.stragglers = null;
+    for (const o of list) {
+      const e = this.spawnEnemy(o.type, { travel: o.travel, lane: o.lane, affix: o.affix, elite: o.elite });
+      e.maxHp = o.max;
+      e.hp = Math.min(o.hp, o.max);
+      e.shieldMax = o.guard;
+      e.shield = Math.min(o.shield, o.guard);
+      if (o.purse > 0) {
+        e.purse = o.purse;
+        this.purses++;
+      }
+    }
+  },
+
   // What calling the next wave right now would pay, in gold: all of it at first, then less and less until it is gone.
+  // With foes still on the road it pays more (ECONOMY.call), and on top what those foes are worth, as far as they are unhurt.
   earlyBonus() {
+    if (this.stragglers) return this.stragglers.early;
+    if (this.canCall()) {
+      let left = 0;
+      for (const e of this.enemies)
+        if (e.hp > 0 && !e.leaked) left += (e.reward ?? e.def.reward) * Math.min(1, e.hp / e.maxHp) * ECONOMY.call.left;
+      const E = ECONOMY.early;
+      return (
+        5 * Math.round((((E.base + E.perWave * (this.wave + 1)) * ECONOMY.call.times + left) * this.foeMods.early) / 5)
+      ); // in steps, so the button stays readable
+    }
     if (this.waveActive || this.wave < 1 || this.lastClearAt === undefined) return 0;
     const E = ECONOMY.early,
       u = (this.gameTime - this.lastClearAt - E.fullMs) / E.fadeMs;
@@ -164,7 +239,7 @@ Object.assign(IsoGame.prototype, {
     const def = TOWERS[type];
     if (!def || !this.canPlace(c, r)) return false;
     if (this.gold < def.cost) {
-      this.showMsg(`Not enough gold for ${def.name} (${def.cost}g)`, 900, 'error');
+      this.showMsg(`Not enough gold for ${def.name} (${def.cost} gold)`, 900, 'error');
       return false;
     }
     this.gold -= def.cost;
@@ -209,6 +284,7 @@ Object.assign(IsoGame.prototype, {
     this.refreshBuffs();
     this.lastBuild = t;
     this.events.emit('td:build', { t });
+    this.answerAll(null, t); // bosses.js
     Sfx.play('build');
     this.refreshHud();
     return t;
@@ -216,7 +292,7 @@ Object.assign(IsoGame.prototype, {
 
   // What selling a tower pays back.
   sellValue(t) {
-    return Math.round(t.spent * 0.5);
+    return Math.round(t.spent * (this.mods.sellAll ? 1 : this.sagaMod('sellBack') || 0.5));
   },
 
   sellTower(t, full = false) {
@@ -261,7 +337,7 @@ Object.assign(IsoGame.prototype, {
     t.stats = computeStats(t.def, t.nodes);
     this.refreshEff(t);
     this.refreshBuffs();
-    this.showMsg(`${t.def.name}: ${TREES[t.key][id].name}`, 900);
+    if (!this.live) this.showMsg(`${t.def.name}: ${TREES[t.key][id].name}`, 900); // the panel shows it
     Sfx.play('upgrade');
     this.events.emit('td:upgrade', { t, id, cost, node: TREES[t.key][id] });
     if (NODE_TIER[id] === 4) this.events.emit('td:mastery', { t, id });
@@ -280,7 +356,7 @@ Object.assign(IsoGame.prototype, {
       affix = AFFIXES[opts.affix] ? opts.affix : null;
     const def = this.foeDef(type, affix, elite, boss);
     let hp = opts.hp;
-    if (boss) hp = boss.hp * this.foeMods.hp * this.foeMods.bossHp * this.roadHp;
+    if (boss) hp = boss.hp * (boss.lesser ? 1 : BOSS_TOUGH) * this.foeMods.hp * this.foeMods.bossHp * this.roadHp;
     else if (hp === undefined || elite)
       hp = def.hp * (type === 'boss' ? 1 : this.waveHpScale) * (elite ? elite.hpMul || 1 : 1);
     const gfx = this.add.graphics().setDepth(0);
@@ -460,6 +536,7 @@ Object.assign(IsoGame.prototype, {
       reaction,
       tick: !!opts.tick,
     });
+    if (e.cast) this.answerHit(e, src, opts.cast); // bosses.js
     const shieldBroke = hadShield && e.shield <= 0;
     if (shieldBroke) this.events.emit('td:shieldBreak', { e, src });
     if (reaction) this.afterReaction(e, reaction, type, src);
@@ -571,13 +648,17 @@ Object.assign(IsoGame.prototype, {
       const u = this.queue.shift(),
         n = u.n || 1;
       for (let k = 0; k < n; k++) {
-        this.spawnEnemy(u.type, {
+        const e = this.spawnEnemy(u.type, {
           travel: u.boss || u.elite ? -1 : -1 - k * 0.22,
           lane: u.lane,
           affix: u.affix,
           elite: u.elite,
           boss: u.boss,
         });
+        if (u.purse) {
+          e.purse = u.purse; // dares.js
+          this.purses++;
+        }
       }
     }
   },
@@ -651,11 +732,13 @@ Object.assign(IsoGame.prototype, {
   },
 
   // Pays out once for each enemy killed (td:kill, td:bossDeath), and passes a spreading burn to its neighbours.
+  // A death can kill foes earlier in the list (Dry Tinder, Storm Crown, a burst of frost), so it looks again until all are paid.
   stepKills() {
+    let again = false;
     for (const e of this.enemies) {
       if (e.hp > 0 || e.rewarded) continue;
-      e.rewarded = true;
-      const reward = this.payFor(e.reward ?? e.def.reward);
+      e.rewarded = again = true;
+      const reward = this.payFor(e.reward ?? e.def.reward) + (e.purse || 0);
       this.gold += reward;
       this.runStats.earned += reward;
       this.runStats.kills++;
@@ -675,15 +758,19 @@ Object.assign(IsoGame.prototype, {
       }
       this.foeDied(e); // foes.js: slimes split, volatile foes burst
       if (e.burns && e.burn && e.burn.spread) {
+        const wind = this.mods.emberWind; // every fire spreads then, further and for longer
         for (const b of e.burns) {
           if (!b.spread) continue;
+          const own = b.src && b.src.eff.spreadBurn;
           for (const o of this.enemies) {
-            if (o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= 1.2)
-              this.applyBurn(o, b.dps, 1500, false, b.src);
+            if (o === e || !(o.hp > 0) || Math.hypot(o.x - e.x, o.y - e.y) > (wind ? GIFT.ember.r : 1.2)) continue;
+            if (own || !wind) this.applyBurn(o, b.dps, wind ? GIFT.ember.ms : 1500, false, b.src);
+            else this.asGift('emberWind', () => this.applyBurn(o, b.dps, GIFT.ember.ms, false, b.src));
           }
         }
       }
     }
+    if (again) this.stepKills();
   },
 
   // Dead enemies leave play but are still drawn for their death animation: e.deathMs if set, else DEATH_MS.
@@ -715,6 +802,12 @@ Object.assign(IsoGame.prototype, {
   // Flawless needs no leak and at least one kill. The last wave ends the run 1.6 s after the final boss falls.
   stepWaveEnd() {
     if (!this.waveActive || this.ending || this.queue.length || this.enemies.length) return;
+    if (this.lives <= 0) return; // the last foe took the last life: that is a loss, with no pay and no chapel to undo it
+    this.closeWave(false);
+  },
+  // Pays for the wave, sends td:waveClear and returns the gold. called: the next one was called while foes still walk. They belong to the next
+  // wave from here on: one that gets through spoils that wave's flawless bonus.
+  closeWave(called) {
     const final = this.wave >= TOTAL_WAVES;
     this.waveActive = final; // the last wave stays active through its closing beat; endGame ends it
     const C = ECONOMY.clear,
@@ -735,7 +828,9 @@ Object.assign(IsoGame.prototype, {
       final,
       leaks: this.leaksThisWave,
       kills: this.killsThisWave,
+      called,
     });
+    if (called) return bonus + extra;
     if (flawless) Sfx.play('upgrade');
     if (!this.waveUI) {
       // [ws/ux-shell-onboarding] the wave UI replaces these toasts when it is present
@@ -751,5 +846,6 @@ Object.assign(IsoGame.prototype, {
       this.autoStartAt = this.gameTime + ms;
       if (!this.waveUI) this.showMsg(`Next wave in ${Math.round(ms / 1000)}s`, 2600);
     }
+    return bonus + extra;
   },
 });

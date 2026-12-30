@@ -3,7 +3,8 @@
 //   UI3.page(name, canvas)   shows cell `name` in this canvas from now on; UI3.page(name, null) stops drawing it
 //   cells bustA, bustB, bustS   { who, mood, talk 0..1, look -1..1, dim 0..1, season }   a portrait: two large, one small
 //   cells endWord, endStars     the letters and the stars of the end screen (end_ui.js)
-//   cell book                   { kind: 'tower' | 'foe' | 'cast', id, nodes, merge, spin }   the turning model of a page
+//   cell book                   { kind: 'tower' | 'foe' | 'cast' | 'ability', id, nodes, merge, spin }   the turning model of a page
+//                               gift: 0 brings it in a present that opens after 0.7 s and then calls opened()
 // Moods: calm, glad, sad, stern, wonder, worry. An unknown person or mood falls back to Lumen and calm.
 'use strict';
 
@@ -1254,7 +1255,76 @@
       out.forEach((o) => o.traverse(L.soft));
       return { list: out, e };
     }
+    // A present: it shakes, the lid flies off and what is in it springs up. c.gift: seconds since it was put down.
+    const OPEN = 0.72;
+    let box = null;
+    UI3.OPEN = OPEN;
+    const present = () => {
+      if (box) return box;
+      const red = M(0xb8342a, 0.55),
+        gold = M(0xffc94a, 0.35, 0.5, 0.12),
+        slab = (K, w, h, d, m, y) => K.put(new T.BoxGeometry(w, h, d), m, [0, y, 0]),
+        done = (K) => {
+          const o = new T.Mesh(W.merge(K.g, { flat: true }), clay());
+          o.castShadow = o.receiveShadow = true;
+          return o;
+        },
+        a = new Kit(),
+        b = new Kit();
+      slab(a, 1, 0.72, 1, red, 0.36);
+      slab(a, 1.03, 0.73, 0.2, gold, 0.36);
+      slab(a, 0.2, 0.73, 1.03, gold, 0.36);
+      slab(b, 1.1, 0.2, 1.1, red, 0.1);
+      slab(b, 1.13, 0.21, 0.22, gold, 0.1);
+      slab(b, 0.22, 0.21, 1.13, gold, 0.1);
+      for (const s of [-1, 1])
+        b.put(new T.TorusGeometry(0.15, 0.055, 8, 18), gold, [s * 0.15, 0.32, 0], [0, 0, s * 0.6], [1.15, 0.85, 1]);
+      b.ball(0.08, gold, [0, 0.25, 0]);
+      return (box = { body: done(a), lid: done(b) });
+    };
+    // Called after the model has been put on the stage, so it knows how large the picture is.
+    const unwrap = (c, v) => {
+      const t = c.gift,
+        o = present(),
+        size = v.zoom * c.h * 0.4,
+        foot = (c.foot || (c.foot = new T.Vector3())).copy(v.at).addScaledVector(V.up, -v.zoom * c.h * 0.31),
+        shake = t < OPEN ? Math.sin(t * 34) * 0.07 * clamp(t * 3) * (t > 0.3 ? 1 : 0.4) : 0,
+        squat = t < OPEN ? 1 - 0.12 * clamp((t - OPEN + 0.16) / 0.16) : 1,
+        gone = clamp((t - OPEN) / 0.2),
+        fly = clamp((t - OPEN) / 0.6);
+      if (t < OPEN) L.stage.kids.length = 0; // still shut
+      if (gone < 1) {
+        const k = size * (1 - gone);
+        o.body.position.copy(foot);
+        o.body.rotation.set(0, 0.55, shake);
+        o.body.scale.set(k * (2 - squat), k * squat, k * (2 - squat));
+        L.stage.add2(o.body);
+      }
+      if (fly < 1) {
+        const k = size * (1 - fly * fly);
+        o.lid.position.copy(foot).addScaledVector(V.up, size * (0.7 * squat + fly * 1.5));
+        o.lid.rotation.set(fly * 1.6, 0.55 + fly * 3, shake * 1.6);
+        o.lid.scale.setScalar(Math.max(0.01, k));
+        L.stage.add2(o.lid);
+      }
+    };
     L.PAINT.book = (c, dt, time, game) => {
+      const had = c.gift,
+        wrapped = had !== undefined && had !== null;
+      if (wrapped) {
+        c.gift += Math.min(dt, 0.05);
+        if (had < OPEN && c.gift >= OPEN) {
+          c.squash = { x: 0.15, v: 6 }; // towers spring by this, the rest by pop
+          c.pop = { x: 0.25, v: 5 };
+          if (c.opened) c.opened();
+        }
+      }
+      const v = model(c, dt, time, game);
+      if (v && wrapped && c.gift < 2) unwrap(c, v);
+      return v;
+    };
+    const ART = { meteor: 'rock', nova: 'crystal', bloom: 'bloom', dawn: 'lantern' };
+    const model = (c, dt, time, game) => {
       c.a = (c.a || 0) + dt;
       c.yaw2 = (c.yaw2 || 0) + (c.spin || 0);
       c.spin = 0;
@@ -1290,6 +1360,13 @@
           v.at.copy(f).addScaledVector(V.up, h * 0.44);
         }
         return v;
+      }
+      if (c.kind === 'ability') {
+        const g = L.part(ART[c.id] || 'crystal');
+        L.face(g, 0.18, Math.sin(c.a * 0.8) * 0.7 + c.yaw2, 0.1);
+        g.scale.setScalar(Math.max(0.05, c.pop.x));
+        L.stage.add2(g);
+        return { at: V.o, zoom: 0.36 };
       }
       const b = borrow(c.id, dt, time, -Math.PI / 4 - 0.35 + 0.5 * Math.sin(c.a * 0.7) + c.yaw2, game);
       if (!b) return null;

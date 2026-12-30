@@ -8,10 +8,18 @@ Object.assign(IsoGame.prototype, {
   stepRuinTags() {
     if (this.settling > 0) return;
     const tags = this.ruinTags || (this.ruinTags = new Map()),
-      quiet = this.over || this.waveActive || this.building || this.selTower || this.uiBusy() || this.aimingAt();
+      quiet =
+        this.over ||
+        this.waveActive ||
+        this.building ||
+        this.selTower ||
+        this.banner || // the big letters are read first
+        this.uiBusy() ||
+        this.aimingAt();
+    const early = this.wave < 2 && !!this.coach && !this.coach.done.repair; // a newcomer learns to build first
     for (const o of this.ruins || []) {
       const cost = this.ruinCost(o),
-        on = !quiet && !o.level && this.gold >= cost;
+        on = !quiet && !early && !o.level && this.gold >= cost;
       let t = tags.get(o);
       if (t && (!t.box.active || t.cost !== cost)) {
         if (t.box.active) t.box.destroy();
@@ -27,9 +35,21 @@ Object.assign(IsoGame.prototype, {
         p = proj(o.x, o.y),
         bob = this.reduced() ? 0 : Math.sin(this.time.now / 620 + o.c) * 2;
       this.uiPoint(p.sx, p.sy - 34, at);
-      const seen = at.x > 40 && at.x < LW - 40 && at.y > HUD_H + 20 && at.y < this.dock.y - 24;
-      t.box.setVisible(seen).setPosition(at.x, at.y + bob);
+      // Over the ruin; under it where a part of the interface is in the way; not at all where both are taken.
+      const y = [at.y, at.y + 34 * at.k + 22].find((v) => this.tagFits(at.x, v, t.w));
+      t.box.setVisible(y !== undefined).setPosition(at.x, (y ?? at.y) + bob);
     }
+  },
+  // A tag w wide around (x, y) lies on the map and touches nothing of the interface.
+  tagFits(x, y, w) {
+    if (x < 40 || x > LW - 40 || y < HUD_H + 20 || y > this.dock.y - 24) return false;
+    const a = w / 2 + 5,
+      b = 20;
+    for (const n in this.uiRects) {
+      const q = this.uiRects[n];
+      if (!q.off && x + a > q.x && x - a < q.x + q.w && y + b > q.y && y - b < q.y + q.h) return false;
+    }
+    return true;
   },
   makeRuinTag(o, cost) {
     const box = this.late(this.add.container(0, 0).setDepth(676)),
@@ -37,10 +57,8 @@ Object.assign(IsoGame.prototype, {
       w = Math.ceil(((Number(label.width) || 24) + 58) / 4) * 4;
     label.setPosition(-w / 2 + 46, 0);
     const back = UIK.wood(this, -w / 2, -13, w, 26, 13, { rivets: false }, 0),
-      zone = this.add
-        .zone(-w / 2, -13, w, 26)
-        .setOrigin(0)
-        .setInteractive({ useHandCursor: true });
+      z = fingerBox(-w / 2, -13, w, 26, [0, 16, 0, 16]),
+      zone = this.add.zone(z.x, z.y, z.w, z.h).setOrigin(0).setInteractive({ useHandCursor: true });
     box.add([
       back,
       UIK.icon(this, 'ruin', -w / 2 + 16, 0, 17, 0),
@@ -57,6 +75,6 @@ Object.assign(IsoGame.prototype, {
       this.useRuin(o);
       if (o.level) this.showHint(null);
     });
-    return { box, cost, at: { x: 0, y: 0, k: 1 } };
+    return { box, cost, w, at: { x: 0, y: 0, k: 1 } };
   },
 });

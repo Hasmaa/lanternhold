@@ -13,7 +13,7 @@ function screenScale() {
 // The window changed size: a new logical width and scale. The title starts over at the new size; a run in progress
 // keeps its state and only its interface is built again (relayout in ui.js).
 function relayoutGame(game) {
-  const was = { LW, LH, PX, OX };
+  const was = { LW, LH, PX, OX, fits: fitsRoad() };
   computeLayout();
   PX = screenScale();
   Shell.fit();
@@ -25,12 +25,34 @@ function relayoutGame(game) {
   try {
     if (run && run.sys.isActive()) {
       OX = was.OX;
-      run.relayout(was.PX);
+      run.relayout(was.PX, fitsRoad() !== was.fits);
     } // the map keeps its origin; the camera follows
     else if (menu && menu.sys.isActive()) menu.resized();
   } finally {
     Shell.resizing = false;
   }
+}
+
+// The names of the keys appear in the interface of a run in progress.
+function namesOfKeys() {
+  Shell.fit();
+  const g = Shell.game;
+  if (!g || !g.sys.isActive()) return;
+  Shell.resizing = true;
+  try {
+    g.relayout(PX, false);
+  } finally {
+    Shell.resizing = false;
+  }
+}
+
+// Over the 3D world the interface is flat pictures without masks. Phaser would still ask for a depth and stencil buffer as large as
+// the screen (15 MB on an iPad), so it gets a canvas that has none.
+function flatCanvas() {
+  if (!W3.on || !Phaser.WEBGL) return {};
+  const canvas = document.createElement('canvas'),
+    context = canvas.getContext('webgl', { alpha: true, depth: false, stencil: false, antialias: false });
+  return context ? { type: Phaser.WEBGL, canvas, context } : {};
 }
 
 function bootGame() {
@@ -47,6 +69,7 @@ function bootGame() {
   }
   const game = new Phaser.Game({
     type: Phaser.AUTO,
+    ...flatCanvas(),
     width: Math.round(LW * PX),
     height: Math.round(LH * PX),
     backgroundColor: '#1c3a22',
@@ -57,21 +80,28 @@ function bootGame() {
     // they came to 2 GB, and Safari closes a page long before that.
     disablePreFX: true,
     disablePostFX: W3.on,
+    input: { activePointers: 3 }, // the mouse and two fingers: they zoom
     audio: { noAudio: true }, // all sound runs on one AudioContext, owned by Sfx and AudioMix
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     // ?autoplay (test hook) boots straight into the game.
     scene: /autoplay/.test(location.search) ? [IsoGame] : [IsoMenu, IsoGame, HudRehearsal],
   });
-  // The same goes for the four screen-sized pictures it keeps for effects and masks, which nothing here uses either.
+  // The same goes for the screen-sized pictures it keeps for effects and masks, which nothing here uses either.
   if (W3.on)
     game.events.once('ready', () => {
-      const all = game.renderer && game.renderer.pipelines;
+      const R = game.renderer,
+        all = R && R.pipelines,
+        idle = R ? [R.maskTarget, R.maskSource, R.renderTarget] : [];
       for (const name of ['UtilityPipeline', 'BitmapMaskPipeline'])
-        for (const t of (all && all.has(name) && all.get(name).renderTargets) || []) {
+        idle.push(...((all && all.has(name) && all.get(name).renderTargets) || []));
+      for (const t of idle)
+        if (t) {
           t.autoResize = true;
           t.scale = 1;
           t.resize(1, 1);
-          t.autoResize = false;
+          if (t === R.renderTarget)
+            R.off('resize', t.resize, t); // this one grows by itself for a drawn tower card (hud.js)
+          else t.autoResize = false;
         }
     });
   if (typeof window !== 'undefined' && window.addEventListener) {

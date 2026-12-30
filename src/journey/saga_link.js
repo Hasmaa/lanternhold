@@ -23,9 +23,9 @@ globalThis.SagaLink = (() => {
   const T0 = {
     isles: [
       ['hearthrock', 'Hearthrock', 'Home', 'warden', 'One hill, one keep, one road.'],
-      ['saltmarsh', 'Saltmarsh', 'Where the tide is late', 'tidemother', 'A marsh with a small town on stilts.'],
+      ['saltmarsh', 'Saltmarsh', 'The marsh', 'tidemother', 'A marsh with a small town on stilts.'],
       ['cinderpeak', 'Cinderpeak', 'The volcano', 'kiln', 'A volcano that people live on.'],
-      ['thornwood', 'Thornwood', 'Two roads, one shadow', 'briar', 'A dark forest with two roads through it.'],
+      ['thornwood', 'Thornwood', 'The forest', 'briar', 'A dark forest with two roads through it.'],
       [
         'throne',
         'The Hollow Throne',
@@ -35,9 +35,9 @@ globalThis.SagaLink = (() => {
       ],
     ],
     diff: [
-      ['story', 'Story', 'Easy. Foes are softer and slower.'],
+      ['story', 'Story', 'Easy. Foes are weaker and slower, and you start with more gold and lives.'],
       ['keeper', 'Keeper', 'The normal difficulty.'],
-      ['hollow', 'Hollow', 'Hard. Foes are tougher, and mistakes cost more.'],
+      ['hollow', 'Hollow', 'Hard. Foes are tougher, and you start with fewer lives.'],
     ],
     cast: {
       lumen: 'Lumen',
@@ -51,10 +51,10 @@ globalThis.SagaLink = (() => {
     },
     perks: [
       ['hearth', 'Lost Property', 'A foe that gets through still drops its gold.'],
-      ['hearth', 'Swept Step', 'A season without a leak mends two lives.'],
+      ['hearth', 'Swept Step', 'Let nobody through for a whole season, and you get two lives back.'],
       ['workshop', 'First Stone', 'The first tower you build is paid back.'],
-      ['workshop', 'Good Company', 'The first reaction of each kind in a wave pays a few coins.'],
-      ['lantern', 'Early Riser', 'Calling a wave early also takes time off every ability.'],
+      ['workshop', 'Good Company', 'The first reaction of each kind in a wave pays 4 gold.'],
+      ['lantern', 'Early Riser', 'Calling a wave early also makes every ability ready 8 seconds sooner.'],
       ['lantern', 'Last Light', 'With five lives or fewer, abilities recharge twice as fast.'],
     ].map(([branch, name, text], i) => ({
       id: 'p' + i,
@@ -79,8 +79,8 @@ globalThis.SagaLink = (() => {
   const FOES = {
     hearthrock: ['grunt', 'runner', 'shield', 'tank', 'healer'],
     saltmarsh: ['flyer', 'splitter', 'swarm', 'healer'],
-    cinderpeak: ['digger', 'sapper', 'tank', 'herald'],
-    thornwood: ['wraith', 'splitter', 'digger', 'swarm'],
+    cinderpeak: ['digger', 'sapper', 'tank', 'flyer'],
+    thornwood: ['herald', 'wraith', 'splitter', 'digger'],
     throne: ['wraith', 'sapper', 'herald', 'tank'],
   };
   const BOSS = {
@@ -196,6 +196,24 @@ globalThis.SagaLink = (() => {
       real()
         ? get(() => S().nextIsland(), 'hearthrock')
         : IDS.find((id) => unlocked().islands.includes(id) && !stars(id)) || 'throne',
+    // With all five lanterns lit: what is still to be won, and the island and difficulty to try next. Null before that.
+    after() {
+      if (IDS.some((id) => !stars(id))) return null;
+      const open = (id, d) => (unlocked().difficulties[id] || []).includes(d),
+        done = (id) => (G.GOALS && G.GoalsUI ? GOALS[id].filter((o) => GoalsUI.done(id, o.id)).length : 0),
+        goalsOf = (id) => (G.GOALS ? GOALS[id].length : 0),
+        sum = (f) => IDS.reduce((n, id) => n + f(id), 0),
+        hard = IDS.find((id) => open(id, 'hollow') && !stars(id, 'hollow')),
+        keep = IDS.find((id) => !stars(id, 'keeper')),
+        goal = IDS.find((id) => done(id) < goalsOf(id));
+      return {
+        hollow: sum((id) => (stars(id, 'hollow') ? 1 : 0)),
+        goals: sum(done),
+        goalsOf: sum(goalsOf),
+        island: hard || keep || goal || L.next(),
+        difficulty: hard ? 'hollow' : keep ? 'keeper' : L.lastDifficulty(),
+      };
+    },
     totalStars: () => IDS.reduce((n, id) => n + stars(id), 0),
     // Nobody has played here yet.
     fresh: () => !L.saved() && !L.totalStars() && (!real() || !get(() => P().get().counters.runs, 0)),
@@ -258,6 +276,27 @@ globalThis.SagaLink = (() => {
         endsIn: get(() => S().dailyEndsIn(), 0),
       };
     },
+    // The last seven days, today last: [{ key, day: 'Mo', today, played, won }], and how many days in a row were played.
+    week(now = Date.now()) {
+      const kept = get(() => P() && P().get().daily, {}),
+        back = (n) => {
+          const d = new Date(now);
+          d.setHours(12, 0, 0, 0);
+          d.setDate(d.getDate() - n);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+            r = kept[key];
+          return {
+            key,
+            day: ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][d.getDay()],
+            today: !n,
+            played: !!r,
+            won: !!(r && r.won),
+          };
+        };
+      let row = 0; // a day not played yet does not break the row
+      for (let n = back(0).played ? 0 : 1; back(n).played; n++) row++;
+      return { days: [6, 5, 4, 3, 2, 1, 0].map(back), row };
+    },
     endless() {
       const u = unlocked(),
         best = {};
@@ -292,7 +331,7 @@ globalThis.SagaLink = (() => {
           reason: owned
             ? ''
             : !ok
-              ? 'First: ' + p.needs.map((n) => T0.perks.find((q) => q.id === n).name).join(' or ')
+              ? `Buy ${p.needs.map((n) => T0.perks.find((q) => q.id === n).name).join(' or ')} first`
               : short > 0
                 ? `${short} more ember${short === 1 ? '' : 's'} needed`
                 : '',
@@ -333,7 +372,17 @@ globalThis.SagaLink = (() => {
     result(stats) {
       const r = (stats && stats.saga) || (real() && S().lastResult) || null;
       if (r)
-        return { newStars: 0, embers: 0, unlocked: [], achievements: [], record: false, best: null, story: [], ...r };
+        return {
+          newStars: 0,
+          embers: 0,
+          unlocked: [],
+          achievements: [],
+          goals: [],
+          record: false,
+          best: null,
+          story: [],
+          ...r,
+        };
       const R = L.run(),
         was = stars(R.island),
         won = !!(stats && stats.won),
@@ -372,6 +421,30 @@ globalThis.SagaLink = (() => {
               : u.kind === 'daily'
                 ? 'The daily island'
                 : cap(u.id);
+    },
+
+    // The one thing to try after a defeat. gold: what was left unspent. by: what took the most lives, { kind: 'foes' | 'bosses', id }, or null.
+    // { text, foe (it is about by), act: 'almanac' | 'story' | null, label }
+    advice(by, gold = 0) {
+      const r = L.run(),
+        page = by && get(() => G.Codex && G.Codex.get(by.kind, by.id), null),
+        lost = get(() => P() && P().get().losses[r.island], 0),
+        out = { text: (page && page.tip) || '', foe: true, act: null, label: '' };
+      if (!out.text || by.id === 'grunt') {
+        out.text = 'Build beside a bend. Foes walk past it twice, so each tower shoots more.';
+        out.foe = false;
+      }
+      if (gold >= 200) {
+        out.text = `You still had ${Math.floor(gold)} gold. Spend it before you start the next wave.`;
+        out.foe = false;
+      }
+      if (r.mode === 'daily') return out; // everybody has the same tools there
+      if (L.perks().some((p) => p.can)) {
+        const n = L.embers();
+        Object.assign(out, { act: 'almanac', label: `Spend ${n} ember${n === 1 ? '' : 's'}` });
+      } else if (r.mode === 'campaign' && r.difficulty !== 'story' && lost >= 2)
+        Object.assign(out, { act: 'story', label: r.difficulty === 'hollow' ? 'Play on Keeper' : 'Play on Story' });
+      return out;
     },
 
     // ---------- words ----------
@@ -500,6 +573,7 @@ globalThis.SagaLink = (() => {
             facts: [
               ['Boss', BOSS[o.boss] || cap(o.boss)],
               ['Stars', `${o.stars} of 3`],
+              ...(GROUND_OF[o.id] ? [[GROUND_KINDS[GROUND_OF[o.id]].many, GROUND_KINDS[GROUND_OF[o.id]].text]] : []),
             ],
           }),
         );

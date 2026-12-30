@@ -5,12 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M8 30V13H6V5h4v3h4V5h4v3h4V5h4v8h-2v17z' fill='%23ffd34d'/%3E%3Cpath d='M13 30v-7a3 3 0 0 1 6 0v7z' fill='%2317140e'/%3E%3C/svg%3E">
   <title>Lanternhold</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js" crossorigin>
+  <script>
+    // iso.html?sw=off: away with the offline worker (sw.js) and its copy, before anything can be loaded through it. Then the page starts afresh.
+    if (/[?&]sw=off/.test(location.search) && navigator.serviceWorker) (async function () {
+      var home = new URL('./', location.href).href;
+      for (var r of await navigator.serviceWorker.getRegistrations()) if (r.scope === home) await r.unregister();
+      for (var k of await caches.keys()) if (k.startsWith('game:' + home + ':')) await caches.delete(k);
+    })().catch(function () {}).then(function () { location.replace(location.href.replace('sw=off', 'sw=gone')); });
+  </script>
+  <!-- On a home screen the game opens like an app. The page stays inside the safe area (no viewport-fit=cover): nothing lies under a notch, the clock or the home bar. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="theme-color" content="#17101c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Lanternhold">
+  <!-- Nothing comes from outside: the libraries and the font are in vendor. -->
+  <link rel="preload" href="vendor/fredoka/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="vendor/three/three.module.js">
+  <link rel="modulepreload" href="vendor/three/three.core.js">
   <link rel="stylesheet" href="src/ui/shell.css">
   <style>
+    @font-face { font-family: Fredoka; font-weight: 300 700; font-display: swap; src: url(vendor/fredoka/fredoka-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    @font-face { font-family: Fredoka; font-weight: 300 700; font-display: swap; src: url(vendor/fredoka/fredoka-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #17101c; }
     #game { position: relative; z-index: 1; width: 100vw; height: 100vh; }
     #game canvas { display: block; }
@@ -59,13 +77,14 @@
   <div id="game"></div>
   <div id="shell"></div>
   <!-- Script order is part of the contract (docs/CONTRACT.md): each group may use the ones above it. -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.80.1/phaser.min.js"></script>
+  <script src="vendor/phaser/phaser.min.js"></script>
   <script src="src/core/style.js"></script>
   <script src="src/core/anim.js"></script>
   <script src="src/core/settings.js"></script>
   <!-- The campaign: the story, the codex, then Run, Profile and Saga (no drawing). -->
   <script src="src/journey/story_data.js"></script>
   <script src="src/journey/codex_data.js"></script>
+  <script src="src/journey/goals.js"></script>
   <script src="src/journey/saga.js"></script>
   <script src="src/audio/audio_mix.js"></script>
   <script src="src/audio/music_score.js"></script>
@@ -83,7 +102,9 @@
   <script src="src/world3d/biome_props.js"></script>
   <script src="src/world3d/terrain.js"></script>
   <script src="src/world3d/nature.js"></script>
+  <script src="src/world3d/feel.js"></script>
   <script src="src/world3d/towers_more.js"></script>
+  <script src="src/world3d/towers_fused.js"></script>
   <script src="src/world3d/towers.js"></script>
   <script src="src/world3d/foe_figures.js"></script>
   <script src="src/world3d/boss_figures.js"></script>
@@ -95,6 +116,8 @@
   <script src="src/world3d/fx_magic.js"></script>
   <script src="src/world3d/fx_moments.js"></script>
   <script src="src/world3d/ruins.js"></script>
+  <script src="src/world3d/island_events.js"></script>
+  <script src="src/world3d/grounds.js"></script>
   <script src="src/world3d/ui3d.js"></script>
   <script src="src/world3d/busts3d.js"></script>
   <script src="src/world3d/chart3d.js"></script>
@@ -121,13 +144,17 @@
   <script src="src/scene/input.js"></script>
   <script src="src/rules/combat.js"></script>
   <script src="src/rules/ruins.js"></script>
+  <script src="src/rules/grounds.js"></script>
+  <script src="src/rules/dares.js"></script>
   <script src="src/rules/firing.js"></script>
   <script src="src/rules/rules.js"></script>
+  <script src="src/rules/partners.js"></script>
   <script src="src/rules/foes.js"></script>
   <script src="src/rules/bosses.js"></script>
   <script src="src/rules/wave_data.js"></script>
   <script src="src/rules/waves.js"></script>
   <script src="src/flat/fx.js"></script>
+  <script src="src/scene/feel.js"></script>
   <script src="src/rules/fields.js"></script>
   <script src="src/rules/abilities.js"></script>
   <script src="src/rules/boons.js"></script>
@@ -142,21 +169,26 @@
   <script src="src/scene/placement.js"></script>
   <script src="src/ui/ui_kit.js"></script>
   <script src="src/ui/ruin_tags.js"></script>
+  <script src="src/ui/edge_marks.js"></script>
   <script src="src/scene/world3d_bridge.js"></script>
   <script src="src/flat/tower_render.js"></script>
   <script src="src/flat/towers_art.js"></script>
   <script src="src/ui/wave_ui.js"></script>
+  <script src="src/ui/boss_tell.js"></script>
+  <script src="src/ui/dare_ui.js"></script>
   <script src="src/ui/boon_ui.js"></script>
   <script src="src/journey/saga_link.js"></script>
   <script src="src/ui/shell.js"></script>
   <script src="src/ui/settings_ui.js"></script>
   <script src="src/ui/fps.js"></script>
+  <script src="src/ui/goals_ui.js"></script>
   <script src="src/ui/title_ui.js"></script>
   <script src="src/ui/story_ui.js"></script>
   <script src="src/ui/chart_ui.js"></script>
   <script src="src/ui/codex_ui.js"></script>
   <script src="src/ui/end_ui.js"></script>
   <script src="src/ui/coach.js"></script>
+  <script src="src/core/offline.js"></script>
   <script src="src/boot.js"></script>
 </body>
 </html>

@@ -622,6 +622,32 @@ W3.moreTowers = (K) => {
         k.rock(0.045, M.gold, cos(a) * 1.03, 0.055, sin(a) * 1.03);
       }
     }, MATS.solid);
+    // The Champion (a gift): a gold crown over the tower with the most kills.
+    P.crown = one((k) => {
+      k.turn(
+        [
+          [0.9, -0.24],
+          [1.06, -0.2],
+          [1.02, 0.18],
+          [1.12, 0.32],
+          [0.9, 0.3],
+          [0.9, -0.24],
+        ],
+        24,
+        M.crown,
+        0,
+        0,
+        0,
+      );
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU,
+          x = cos(a),
+          z = sin(a);
+        k.spike([x, 0.2, z], [x * 1.14, 1.2, z * 1.14], 0.3, M.crown, 5);
+        k.ball(0.14, M.crown, x * 1.16, 1.26, z * 1.16);
+        k.ball(0.15, M.cRed, x * 1.06, 0.02, z * 1.06);
+      }
+    }, MATS.solid);
     P.pole = one((k) => {
       k.turn(
         [
@@ -2658,7 +2684,7 @@ W3.moreTowers = (K) => {
       B4 = has('B4'),
       C4 = has('C4'),
       R = has('R');
-    const y = A4 ? 40 : A3 ? 36 : A ? 32 : B4 ? 46 : B3 ? 32 : B ? 30 : C4 ? 60 : C3 ? 34 : Cc ? 28 : R ? 27 : 19,
+    const y = A4 ? 52 : A3 ? 36 : A ? 32 : B4 ? 46 : B3 ? 32 : B ? 30 : C4 ? 60 : C3 ? 34 : Cc ? 28 : R ? 27 : 19,
       d = { body: b, snow: w, flags: [], hang: [], reach: 6 };
     // a raised bed: fieldstones, dark soil, then roots that crawl out over the rim
     b.turn(
@@ -3171,7 +3197,7 @@ W3.moreTowers = (K) => {
       y,
       rim: [B4 ? 17 : 15, B4 ? 26 : C4 ? 30 : Math.min(24, y - 4)],
       src: [y * 0.9, 5],
-      top: C4 ? 46 : A4 ? 28 : A3 ? 20 : B4 ? 24 : 15,
+      top: C4 ? 46 : A4 ? 32 : A3 ? 20 : B4 ? 24 : 15,
       reach: C4 ? 12 : 8,
     });
     if (C4) d.reach = 0;
@@ -3242,7 +3268,7 @@ W3.moreTowers = (K) => {
     }
     // the head: a stem that coils back while it reloads and whips forward
     const reach = 5 * lash - 4.6 * rear + 0.8 * sway * S.idle,
-      s = A4 ? 2.1 : A3 ? 1.4 : A ? 1.15 : B4 ? 1.25 : m.has('A3') ? 1.3 : m.L ? 0.95 : 0.78,
+      s = A4 ? 2.6 : A3 ? 1.4 : A ? 1.15 : B4 ? 1.25 : m.has('A3') ? 1.3 : m.L ? 0.95 : 0.78,
       open = A
         ? 0.45 + 0.28 * (0.5 + 0.5 * sin(S.time * 0.8)) + 0.4 * lash - 0.25 * rear
         : 0.2 + 0.1 * sin(S.time * 0.9) + 0.75 * lash;
@@ -3256,11 +3282,26 @@ W3.moreTowers = (K) => {
     const tilt = A4 ? -0.38 - 0.25 * lash + 0.2 * rear : -1.0 - 0.45 * lash + 0.5 * rear;
     stand(A4 ? 0 : cos(S.yaw) * hx, y + (A4 ? 0 : hy), A4 ? 0 : sin(S.yaw) * hx, S.yaw, 1, tilt);
     const inside = A ? P.petal[0] : P.petal[1];
-    flower(inside, A4 ? 9 : 7, s, open, 0, 0.12 + 0.6 * S.flash);
-    flower(A4 ? P.petal[1] : inside, A4 ? 9 : 5, s * (A4 ? 0.78 : 0.7), open * 0.62, 0.5, 0.2 + 0.6 * S.flash);
+    const lit = A4 ? 0.15 : 0.6; // the great flower is large enough without shining
+    flower(inside, A4 ? 9 : 7, s, open, 0, 0.12 + lit * S.flash);
+    flower(
+      A4 ? P.petal[1] : inside,
+      A4 ? 9 : 5,
+      s * (A4 ? 0.78 : 0.7),
+      open * 0.62,
+      0.5,
+      (A4 ? 0.06 : 0.2) + lit * S.flash,
+    );
     flower(P.sepal, 5, s * 0.8, Math.min(1.1, open + 0.35), 0.3);
-    if (A4) flower(P.petal[2], 7, s * 0.5, open * 0.35, 0.2, 0.3);
-    halo(0, 5 * s, 0, 9 * s, hue ? C.venom : C.nightshade, 0.3 + 0.4 * S.ant + 0.6 * S.flash);
+    if (A4) flower(P.petal[2], 7, s * 0.5, open * 0.35, 0.2, 0.05);
+    halo(
+      0,
+      5 * s,
+      0,
+      9 * s,
+      hue ? C.venom : C.nightshade,
+      A4 ? 0.12 + 0.15 * S.ant + 0.2 * S.flash : 0.3 + 0.4 * S.ant + 0.6 * S.flash,
+    );
     for (let i = 0; i < (A4 ? 7 : 3); i++) {
       const a = i * 2.4;
       spark(cos(a) * s * 1.3, (4.6 + 0.8 * sin(S.time * 2 + i)) * s, sin(a) * s * 1.3, 0.62 * s, ...VENOM, S.time + i);

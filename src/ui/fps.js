@@ -55,7 +55,7 @@ globalThis.Fps = (() => {
     def: false,
     label: 'Show FPS',
     group: 'screen',
-    tip: 'How many pictures the game draws each second. K does the same',
+    tip: 'Shows how many pictures the game draws each second. The K key does the same',
   });
   TDSettings.onChange((k, v) => k === 'showFps' && show(!!v));
   if (typeof window !== 'undefined' && window.addEventListener && document.body) {

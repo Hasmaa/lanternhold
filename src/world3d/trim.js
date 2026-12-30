@@ -26,10 +26,11 @@
       soft = o.soft || 0,
       all = !!(o.both || soft),
       H = Math.SQRT1_2;
-    const project = (Q, k, t) => {
+    const project = function* (Q, k, t) {
       // x to the right, y up, z towards the camera
       const S = new Float32Array(Q.length);
       for (let i = 0; i < Q.length; i += 3) {
+        if (i % 60000 === 59997) yield;
         const x = Q[i],
           y = Q[i + 1],
           z = Q[i + 2],
@@ -42,12 +43,14 @@
       }
       return S;
     };
-    const S = project(P, m, o.at || [0, 0, 0]);
+    const S = yield* project(P, m, o.at || [0, 0, 0]);
+    yield;
     let x0 = 1e9,
       y0 = 1e9,
       x1 = -1e9,
       y1 = -1e9;
     for (let i = 0; i < I.length; i++) {
+      if (i % 60000 === 59999) yield;
       const q = I[i] * 3;
       x0 = Math.min(x0, S[q]);
       x1 = Math.max(x1, S[q]);
@@ -59,6 +62,7 @@
       h = Math.ceil((y1 - y0) * k) + 5,
       D = new Float32Array(w * h).fill(-1e9);
     yield;
+    let done = 0; // pixels looked at since the last rest: a few large triangles take as long as thousands of small ones
     // Calls fn(pixel, depth) for every pixel centre inside the triangle a, b, c (places in S) until fn returns true.
     const cover = (S, a, b, c, fn) => {
       const ax = (S[a] - x0) * k + 2,
@@ -72,6 +76,7 @@
       const l = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)),
         r = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx) - 0.5)),
         e = Math.min(h - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+      done += Math.max(0, r - l + 1) * Math.max(0, e - Math.ceil(Math.min(ay, by, cy)) + 1);
       for (let y = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)); y <= e; y++)
         for (let x = l; x <= r; x++) {
           const px = x + 0.5,
@@ -93,9 +98,12 @@
       return false;
     };
     for (const u of o.under || []) {
-      const Q = project(u.P, u.m, u.at);
+      const Q = yield* project(u.P, u.m, u.at);
       for (let i = 0; i < u.I.length; i += 3) {
-        if (i % 6000 === 0) yield;
+        if (i % 6000 === 0 || done > 50000) {
+          done = 0;
+          yield;
+        }
         const a = u.I[i] * 3,
           b = u.I[i + 1] * 3,
           c = u.I[i + 2] * 3;
@@ -104,7 +112,10 @@
     }
     if (!o.ghost)
       for (let i = 0; i < n; i++) {
-        if (i % 2000 === 0) yield;
+        if (i % 2000 === 0 || done > 50000) {
+          done = 0;
+          yield;
+        }
         const a = I[i * 3] * 3,
           b = I[i * 3 + 1] * 3,
           c = I[i * 3 + 2] * 3;
@@ -129,7 +140,10 @@
     const lists = [[], [], [], []],
       free = (p, z) => z >= D[p] - eps;
     for (let i = 0; i < n; i++) {
-      if (i % 2000 === 0) yield;
+      if (i % 2000 === 0 || done > 50000) {
+        done = 0;
+        yield;
+      }
       const ia = I[i * 3],
         ib = I[i * 3 + 1],
         ic = I[i * 3 + 2],
@@ -249,7 +263,7 @@
   };
   function* work(mesh, o) {
     const g = mesh.geometry;
-    W.pack(g);
+    yield* W.packWork(g);
     yield;
     const at = g.index;
     if (!at) return;
@@ -275,6 +289,93 @@
     g.setIndex(ix);
     done.set(g, { at: ix, turn, eye: r.eye, sun: r.sun });
   }
+  // A rough copy of a packed model for the water's mirror image, where a corner more is no larger than a pixel and waves
+  // bend and blur it all: corners that share a cell of ROUGH units, look the same way and belong to the same part become one,
+  // and triangles that lost their area go. What glows stays whole: small lights are what one sees in water. Only the list of triangles is new; the corners themselves are shared.
+  const ROUGH = 1.2;
+  function* roughen(g, size = ROUGH) {
+    const A = g.attributes,
+      P = A.position,
+      N = A.normal,
+      C = A.color,
+      S = A.aSurf,
+      J = A.aJoint,
+      Q = A.aPiece,
+      I = g.index.array,
+      n = P.count,
+      ids = new Map(),
+      cell = new Float64Array(n), // the cell of a corner
+      as = new Uint32Array(n), // the corner that stands for it
+      out = [];
+    for (let i = 0; i < n; i++) {
+      if (i % 3000 === 2999) yield;
+      if (S && S.getZ(i) > 0.2) {
+        cell[i] = -1 - i;
+        as[i] = i;
+        continue;
+      }
+      const x = Math.round(P.getX(i) / size) + 4096,
+        y = Math.round(P.getY(i) / size) + 4096,
+        z = Math.round(P.getZ(i) / size) + 4096;
+      cell[i] = (x * 8192 + y) * 8192 + z;
+      let k = J ? J.getX(i) : 0;
+      if (N) {
+        const a = N.getX(i),
+          b = N.getY(i),
+          c = N.getZ(i),
+          u = Math.abs(a),
+          v = Math.abs(b),
+          w = Math.abs(c);
+        k = k * 6 + (u > v && u > w ? (a > 0 ? 0 : 1) : v > w ? (b > 0 ? 2 : 3) : c > 0 ? 4 : 5);
+      }
+      if (C) k = ((k * 4 + Math.round(C.getX(i) * 3)) * 4 + Math.round(C.getY(i) * 3)) * 4 + Math.round(C.getZ(i) * 3);
+      if (Q)
+        k =
+          k * 512 +
+          ((Math.round(Q.getX(i) * 3) * 7 + Math.round(Q.getY(i) * 3) * 31 + Math.round(Q.getZ(i) * 3) * 3) & 511);
+      let l = ids.get(cell[i]);
+      if (!l) ids.set(cell[i], (l = []));
+      let q = 0;
+      while (q < l.length && l[q] !== k) q += 2;
+      if (q === l.length) l.push(k, i);
+      as[i] = l[q + 1];
+    }
+    for (let i = 0; i < I.length; i += 3) {
+      if (i % 9000 === 8997) yield;
+      const a = I[i],
+        b = I[i + 1],
+        c = I[i + 2];
+      if (cell[a] !== cell[b] && cell[b] !== cell[c] && cell[a] !== cell[c]) out.push(as[a], as[b], as[c]);
+    }
+    return n > 65535 ? new Uint32Array(out) : new Uint16Array(out);
+  }
+  W.roughen = roughen;
+  const rough = new WeakMap(), // model -> { of: its index then, geo }
+    wants = [];
+  let rub = null;
+  // The rough copy, or null while there is none yet: it is made a little at a time (trimStep).
+  W.roughOf = (g) => {
+    const ix = g.index;
+    if (!ix || ix.count < 1500 || ix.usage !== W.T.StaticDrawUsage) return null;
+    let r = rough.get(g);
+    const at = g.attributes.position;
+    if (!r || r.of !== ix.array.length || r.at !== at || r.version !== at.version) {
+      rough.set(g, (r = { of: ix.array.length, at, version: at.version, geo: null }));
+      wants.push(g);
+    }
+    if (r.geo)
+      for (const k in g.attributes) if (r.geo.attributes[k] !== g.attributes[k]) r.geo.setAttribute(k, g.attributes[k]);
+    return r.geo;
+  };
+  function* rubDown(g) {
+    const r = rough.get(g),
+      ix = yield* roughen(g);
+    if (r !== rough.get(g) || ix.length > r.of * 0.8) return;
+    r.geo = W.twin(g);
+    r.geo.setIndex(new W.T.BufferAttribute(ix, 1));
+    g.addEventListener('dispose', () => r.geo.dispose());
+  }
+
   // A little of the work, once a frame. What was turned or got another shape goes back in line.
   W.trimStep = (ms) => {
     const end = performance.now() + ms;
@@ -287,7 +388,12 @@
     do {
       if (!job) {
         const mesh = line.shift();
-        if (!mesh) return;
+        if (!mesh) {
+          if (!rub && wants.length) rub = rubDown(wants.pop());
+          if (!rub) return;
+          if (rub.next().done) rub = null;
+          continue;
+        }
         if (!known.has(mesh) || !mesh.parent || resultOf(mesh)) continue;
         job = work(mesh, known.get(mesh));
       }
@@ -295,4 +401,99 @@
     } while (performance.now() < end);
   };
   W.trimSort = sort;
+
+  // What water mirrors. The mirror image (drawMirror in terrain.js) is seen only through the sea, the ponds and, while it is
+  // wet, the road: a tower in the middle of the lawn stands in it for nobody. All places are those of that image, in world
+  // units: sx to the right, sy up. A grid says where its pixels are looked up; whatever does not come near one is left out.
+  const CELL = 16,
+    H = Math.SQRT1_2,
+    UP = Math.sqrt(0.75),
+    DOWN = H * 0.5,
+    WIDE = 36, // how far waves and blur bend the lookup, sideways and upright
+    TALL = 56,
+    seenAs = (x, y, z, o) => {
+      const Y = 2 * W.SEA - y;
+      o[0] = (x - z) * H;
+      o[1] = Y * UP - (x + z) * DOWN;
+      return o;
+    };
+  // wet(x, z, y): is there water of the height y at this place (world units)? levels: the heights to ask for.
+  // The board is lx by lz; everything outside the grid counts as water.
+  W.mirrorGrid = (lx, lz, levels, wet) => {
+    const x0 = -lz * H - 200,
+      y0 = Math.min(...levels.map((y) => seenAs(lx, y, lz, [])[1])) - 100,
+      w = Math.ceil((lx * H + 200 - x0) / CELL),
+      h = Math.ceil((Math.max(...levels.map((y) => seenAs(0, y, 0, [])[1])) + 100 - y0) / CELL),
+      sum = new Int32Array((w + 1) * (h + 1)); // how many wet cells lie to the lower left
+    for (let j = 0; j < h; j++) {
+      let row = 0;
+      for (let i = 0; i < w; i++) {
+        const a = (x0 + (i + 0.5) * CELL) / H; // x - z
+        for (const y of levels) {
+          const b = ((2 * W.SEA - y) * UP - (y0 + (j + 0.5) * CELL)) / DOWN; // x + z
+          if (wet((a + b) / 2, (b - a) / 2, y)) {
+            row++;
+            break;
+          }
+        }
+        sum[(j + 1) * (w + 1) + i + 1] = sum[j * (w + 1) + i + 1] + row;
+      }
+    }
+    // Is there water in this part of the image?
+    return (l, b, r, t) => {
+      const i0 = Math.floor((l - x0) / CELL),
+        j0 = Math.floor((b - y0) / CELL),
+        i1 = Math.floor((r - x0) / CELL) + 1,
+        j1 = Math.floor((t - y0) / CELL) + 1;
+      if (i0 < 0 || j0 < 0 || i1 > w || j1 > h) return true;
+      return sum[j1 * (w + 1) + i1] - sum[j0 * (w + 1) + i1] - sum[j1 * (w + 1) + i0] + sum[j0 * (w + 1) + i0] > 0;
+    };
+  };
+  // Whether any copy of an instanced model shows in the image. eye: [left, bottom, right, top] of the picture there.
+  const at = [0, 0];
+  W.mirrorShows = (mesh, grid, eye) => {
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const { min, max } = g.boundingBox,
+      M = mesh.instanceMatrix.array,
+      cx = (min.x + max.x) / 2,
+      cy = (min.y + max.y) / 2,
+      cz = (min.z + max.z) / 2,
+      hx = (max.x - min.x) / 2,
+      hy = (max.y - min.y) / 2,
+      hz = (max.z - min.z) / 2;
+    for (let o = 0; o < mesh.count * 16; o += 16) {
+      seenAs(
+        M[o] * cx + M[o + 4] * cy + M[o + 8] * cz + M[o + 12],
+        M[o + 1] * cx + M[o + 5] * cy + M[o + 9] * cz + M[o + 13],
+        M[o + 2] * cx + M[o + 6] * cy + M[o + 10] * cz + M[o + 14],
+        at,
+      );
+      let rx = WIDE,
+        ry = TALL;
+      for (let c = 0; c < 3; c++) {
+        const q = o + c * 4,
+          k = c ? (c > 1 ? hz : hy) : hx;
+        rx += Math.abs(M[q] - M[q + 2]) * H * k;
+        ry += (Math.abs(M[q + 1]) * UP + Math.abs(M[q] + M[q + 2]) * DOWN) * k;
+      }
+      const l = Math.max(at[0] - rx, eye[0] - WIDE),
+        r = Math.min(at[0] + rx, eye[2] + WIDE),
+        b = Math.max(at[1] - ry, eye[1] - TALL),
+        t = Math.min(at[1] + ry, eye[3] + TALL);
+      if (l < r && b < t && grid(l, b, r, t)) return true;
+    }
+    return false;
+  };
+  // The part of these places that a camera C shows with the frame M ({ left, right, bottom, top }).
+  W.mirrorEye = (C, M, o) => {
+    const p = C.position,
+      x = (p.x - p.z) * H,
+      y = p.y * UP - (p.x + p.z) * DOWN;
+    o[0] = x + M.left;
+    o[1] = y + M.bottom;
+    o[2] = x + M.right;
+    o[3] = y + M.top;
+    return o;
+  };
 })();

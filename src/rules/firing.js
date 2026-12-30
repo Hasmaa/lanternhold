@@ -71,7 +71,7 @@ Object.assign(IsoGame.prototype, {
       const t = this.towers[i],
         s = t.eff;
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - delta / 180);
-      if (t.silencedUntil > now) continue;
+      if (t.silencedUntil > now || t.flooded) continue;
       t.cool -= fast;
       if (s.steam) this.stepSteam(t, delta);
       this.stepSpecials(t, fast);
@@ -208,6 +208,7 @@ Object.assign(IsoGame.prototype, {
       crit,
       quake: !!s.quake && nth % s.quake.every === 0,
       bounce: s.bounce,
+      gift: i > 0 && i === s.multishot - 1 && this.hasBoon('extraQuiver') && t.key === 'archer' ? 'extraQuiver' : null,
       nth, // nth: which of the tower's shots this is
       splash,
       splashPct: s.splashPct,
@@ -240,6 +241,10 @@ Object.assign(IsoGame.prototype, {
   // A projectile lands: td:impact, then the damage. A single-target shot whose target is gone lands at the target's
   // last position and hits nothing; a splash shot always bursts where it lands.
   resolveShot(shot) {
+    if (shot.gift) this.asGift(shot.gift, () => this.landShot(shot));
+    else this.landShot(shot);
+  },
+  landShot(shot) {
     if (shot.hop) {
       this.resolveHop(shot);
       return;
@@ -306,12 +311,16 @@ Object.assign(IsoGame.prototype, {
     if (s.pierce > 0) this.pierceFrom(t, tg, shot.dmg * 0.7);
     if (s.chain > 0 && !shot.skip) this.queueHop(t, shot.dmg, tg, 1, [tg]);
     if (s.breath) this.breathe(t, tg, shot.dmg * s.breath.pct);
-    if (s.ice) this.addField('ice', t, x, y, s.ice.r, s.ice.ms);
+    if (s.ice && !(shot.nth % (s.ice.every || 1))) {
+      this.addField('ice', t, x, y, s.ice.r, s.ice.ms);
+      if (s.ice.gift) this.giftDid(s.ice.gift);
+    }
   },
 
   // Skipping Shell: the shell bounces on to the next foe within two tiles (else a tile further along its flight).
   skipOn(from, x, y) {
-    const t = from.t;
+    const t = from.t,
+      last = from.bounce === 1 && t.eff.lastBounce; // the one Bouncing Shells adds
     let next = null,
       best = 4;
     for (let i = 0; i < this.enemies.length; i++) {
@@ -333,7 +342,7 @@ Object.assign(IsoGame.prototype, {
       ty = SCRATCH_POS.y;
     }
     const p = proj(x, y);
-    this.shots.push({
+    const shot = {
       id: ++this.shotSeq,
       t,
       target: next || from.target,
@@ -350,7 +359,8 @@ Object.assign(IsoGame.prototype, {
       born: this.gameTime,
       flight: 260,
       at: this.gameTime + 260,
-      dmg: from.dmg * t.eff.bounceMul,
+      dmg: from.dmg * (last || t.eff.bounceMul),
+      gift: last ? 'ironRain' : null,
       crit: false,
       skip: true,
       quake: false,
@@ -361,7 +371,9 @@ Object.assign(IsoGame.prototype, {
       arc: 0.4,
       homing: false,
       est: 0,
-    });
+    };
+    this.shots.push(shot);
+    this.events.emit('td:skip', { t, shot });
   },
 
   // Dragon Breath: everything in a cone ahead of the tower, out to its range, takes a share of the hit.
@@ -442,6 +454,7 @@ Object.assign(IsoGame.prototype, {
       e.hp > 0 &&
       now >= (hunter.huntAt || 0) &&
       !(hunter.silencedUntil > now) &&
+      !hunter.flooded &&
       this.towers.includes(hunter)
     )
       this.answerShot(hunter, e);
@@ -620,6 +633,7 @@ Object.assign(IsoGame.prototype, {
       target: null,
       crit: false,
       splash: 0,
+      gift: t.eff.moreHops && i > t.eff.chain - t.eff.moreHops ? 'stormglass' : null,
     });
   },
 

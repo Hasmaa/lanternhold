@@ -15,7 +15,8 @@
 // Story.CAST                { id: { name, role, color } }.   Story.ENTRIES  everything below.   Story.TRIGGERS  every `when`.
 //
 // Asked for by the shell itself: 'title' (a greeting for the title screen), 'chart' (the sea chart opens), 'almanac'
-// (the perk screen opens), 'prologue' (before the first run; if the shell does not ask, saga.js plays it on the island),
+// (the perk screen opens), 'prologue' (before the first run; if the shell does not ask, saga.js plays it on the island. Its
+// other two parts, 'prologueKing' and 'prologueSpring', follow in the first wave and after the first gift),
 // and 'unlock' with { kind: 'tower' | 'ability' | 'island' | 'daily', id } for the end screen. The rest arrive as td:story.
 //
 // An entry: { id, when, is: { field: value or [values] }, once, kind, lines: [[who, text, mood?], ...] }. The mood
@@ -68,24 +69,29 @@
       "You're the new Keeper. I'm Lumen, the light in this lantern. Orrin looked after me for forty years. He died this autumn.",
     ],
     ['wren', "I'm Wren. I run the archers. I'd give you a week to settle in, but there's an army on our road."],
+  ]);
+  // Said in the corner while the first wave walks in, so that the first tower comes within half a minute.
+  scene('prologue.king', 'prologueKing', {}, [
     [
       'wren',
-      'It belongs to the Hollow King. There are five islands with one lantern each, and he goes from island to island putting them out.',
+      'This army belongs to the Hollow King. There are five islands with one lantern each, and he goes from island to island putting them out.',
     ],
     [
       'wren',
       "His own is dark. Three years ago he put out Saltmarsh, Cinderpeak and Thornwood. It's been winter there ever since. We're the last.",
     ],
+  ]);
+  // After the first gift, just before the first spring.
+  scene('prologue.spring', 'prologueSpring', {}, [
     ['lumen', 'While a lantern burns, its island gets a spring. The islands without one are stuck in winter.'],
     ['wren', 'How does a lantern stop a winter?'],
     ['lumen', "It's a long story. I'll tell you once we've got through this year."],
-    ['wren', 'The King was a Keeper once, like you. Nobody here knows why he turned against the other islands.'],
     ['lumen', "His army will keep coming all year. If I'm still lit when it snows again, we've won."],
   ]);
 
   // ---------- Hearthrock ----------
   scene('hearthrock.arrive', 'arrive', { island: 'hearthrock' }, [
-    ['wren', 'This is everyone. Tell the Keeper who you are.'],
+    ['wren', "That was only the first wave. While it's quiet, Keeper, you should meet the others."],
     [
       'bram',
       'Bram, cannons. I worked for Orrin the whole forty years. If you want to know how he did something, ask me.',
@@ -95,7 +101,6 @@
       'Isolde. I came to study the lantern. It burns far too little oil to melt that much snow, and nobody can tell me why.',
     ],
     ['cinder', "Cinder. I do fire. I'm from Cinderpeak, so I've seen what happens when the lantern goes out."],
-    ['wren', 'Build at the bends, Keeper. A tower there can shoot at the same foe twice.'],
   ]);
   aside('hearthrock.spring', 'season', { island: 'hearthrock', season: 1, mode: CAMPAIGN }, [
     ['isolde', "Deep snow on Monday, mud by Thursday. Snow doesn't melt that fast."],
@@ -115,20 +120,24 @@
       'wren',
       "That's the Warden, who leads the King's army. He sent a note yesterday, so we'd have a day to get the families out of the keep.",
     ],
-    ['lumen', 'That was considerate, for an attack.'],
+    ['lumen', 'At least he warned us first.'],
   ]);
   aside('warden.defeat', 'bossDefeat', { boss: 'warden' }, [
-    ['wren', 'He ordered the others home before he fell. Let them go.'],
+    ['wren', "He's down. There's a notebook in his coat. I'll read it when this is over."],
   ]);
   scene('hearthrock.victory', 'victory', { island: 'hearthrock' }, [
     ['lumen', "It's snowing again. That's a whole year, and I'm still lit. Thank you, Keeper."],
-    ['wren', 'The Warden was carrying a notebook. Forty years of entries, one line for each year.'],
+    ['wren', "I've read the Warden's notebook. It covers forty years, with one line for each year."],
     ['isolde', "They're dates. The first day of spring on Hearthrock, every year since Orrin took over."],
-    ['wren', 'Why would the King care when our snow melts?'],
+    ['wren', 'The King used to be a Keeper, too. But why would he want to know when our snow melts?'],
     ['isolde', "I don't know. But it melts weeks too early, every single year. I'd assumed that was normal here."],
     ['lumen', 'We should go to Saltmarsh. Theirs is the nearest dark lantern.'],
     ['wren', 'You know something about this, Lumen.', 'stern'],
-    ['lumen', 'I do. Saltmarsh first.', 'sad'],
+    [
+      'lumen',
+      "I do, and I'll tell you. But Saltmarsh has been dark for three years, so let's light that lantern first.",
+      'sad',
+    ],
   ]);
   scene('hearthrock.defeat', 'defeat', { island: 'hearthrock' }, [
     ['lumen', "I'm still lit, Keeper. Only just."],
@@ -146,9 +155,12 @@
       'tamsin',
       "I'm Tamsin. I sell weather forecasts to ships. For three years the forecast has been snow, so nobody buys one.",
     ],
-    ['tamsin', 'The tide stopped, too, when our lantern went out. Something in the bay is holding the water back.'],
-    ['isolde', 'Does the harbour keep weather records?'],
-    ['tamsin', "A hundred years of them. Nobody's ever asked to read them."],
+    [
+      'tamsin',
+      "The tide has been wrong, too, since our lantern went out. Something in the bay won't let the water go back out.",
+    ],
+    ['isolde', 'Does the harbour write things like that down?'],
+    ['tamsin', "Tides and weather, every day for a hundred years. Nobody's ever asked to read it."],
     ['isolde', "I'm asking."],
     [
       'wren',
@@ -157,7 +169,7 @@
   ]);
   aside('saltmarsh.spring', 'season', { island: 'saltmarsh', season: 1, mode: CAMPAIGN }, [
     ['tamsin', "The ice is breaking up! I get to change my forecast. I haven't done that in three years.", 'glad'],
-    ['isolde', 'While you wait for rain, try your lightning on something I have chilled. It jumps further.'],
+    ['isolde', "Tamsin, try your lightning on something I've chilled. It jumps further."],
   ]);
   aside('saltmarsh.summer', 'season', { island: 'saltmarsh', season: 2, mode: CAMPAIGN }, [
     [
@@ -171,12 +183,12 @@
   aside('saltmarsh.autumn', 'season', { island: 'saltmarsh', season: 3, mode: CAMPAIGN }, [
     ['tamsin', 'There they go. Snow clouds from your island, and not one flake is landing here.'],
     ['wren', 'Did they land here last year?'],
-    ['tamsin', 'Last year there was no lantern burning here. So yes. All of it, on us.'],
+    ['tamsin', 'Yes. Last year there was no lantern burning here.'],
   ]);
   aside('tidemother.arrive', 'bossArrive', { boss: 'tidemother' }, [
     [
       'tamsin',
-      "That's the Tidemother. She's the one holding the water in. In shallow water the bay would freeze to the bottom, with her young in it.",
+      "That's the Tidemother. She's the one holding the water in. If the bay gets shallow, it freezes to the bottom, and her young live down there.",
     ],
     ['wren', "So she's been keeping them alive. Then why is she coming for us?"],
     ['tamsin', 'She thinks your island sent the ice.'],
@@ -197,7 +209,7 @@
     ['isolde', "That's why you burn so little oil, Lumen. You don't melt the snow. You send it to somebody else."],
     ['wren', 'Lumen, is that true?'],
     ['lumen', "Yes. Cinderpeak is next. When that one is lit, I'll tell you all of it."],
-    ['wren', "You'll tell us in front of Cinder, then.", 'stern'],
+    ['wren', "You'll tell all of us, then. Cinder, too.", 'stern'],
   ]);
   scene('saltmarsh.defeat', 'defeat', { island: 'saltmarsh' }, [
     ['tamsin', "I'd forecast a win. I'll be giving some money back."],
@@ -216,7 +228,7 @@
       'moss',
       "I took a boat the other way. I'm Moss. My garden on Thornwood froze, and here the ground is still a little warm, deep down.",
     ],
-    ['moss', "You got my thorn cuttings, then? They're slow to start, but nothing heavy gets through them in a hurry."],
+    ['moss', 'You got my thorn cuttings, then? Plant them next to the road. They poison whoever walks through.'],
     ['wren', 'We did, thank you. Cinder, are you all right to do this?'],
     ['cinder', "I've been waiting three years to do this."],
   ]);
@@ -225,7 +237,7 @@
     ['moss', 'Next year, maybe. Let the ground dry out first.'],
   ]);
   aside('cinderpeak.summer', 'season', { island: 'cinderpeak', season: 2, mode: CAMPAIGN }, [
-    ['isolde', 'My ice lasts about ten seconds on this island.'],
+    ['isolde', 'My ice keeps melting before I can measure it.'],
     ['cinder', 'Good.'],
   ]);
   aside('cinderpeak.autumn', 'season', { island: 'cinderpeak', season: 3, mode: CAMPAIGN }, [
@@ -241,7 +253,7 @@
     ],
     ['wren', 'Then why is he fighting us?'],
     ['cinder', 'Because he knows which island the snow came from.', 'stern'],
-    ['isolde', "Only frost cracks his armour. He's had enough cold from us already. I'm sorry about this."],
+    ['isolde', "Frost cracks his armour. He's had enough cold from us already, so I'm sorry about this."],
   ]);
   aside('kiln.defeat', 'bossDefeat', { boss: 'kiln' }, [
     ['cinder', "He's still warm. Leave him there. He'll be up again by morning, and the lantern will be lit."],
@@ -249,7 +261,7 @@
   scene('cinderpeak.victory', 'victory', { island: 'cinderpeak' }, [
     [
       'lumen',
-      "It's lit, and I promised. I push winter off the island I'm on. It lands on whichever islands have no lantern burning.",
+      "You've worked out most of it. I push winter off the island I'm on, and it lands wherever there's no lantern burning.",
     ],
     ['bram', 'Orrin told me it blew out to sea.'],
     ['lumen', 'Orrin asked me not to bring it up.', 'worry'],
@@ -277,7 +289,10 @@
     ['bram', 'Was Orrin there?'],
     ['moss', 'He was the youngest of the five. He made a good speech.'],
     ['wren', 'There are two roads here. They join before the keep, so build there and you cover both.'],
-    ['lumen', "There are Shades here. Your towers can't see them in the dark, so build a Beacon or two by the road."],
+    [
+      'lumen',
+      "There are Hollow Shades here. Your towers can't see them in the dark, so build a Beacon or two by the road.",
+    ],
   ]);
   aside('thornwood.spring', 'season', { island: 'thornwood', season: 1, mode: CAMPAIGN }, [
     ['moss', "The roses have buds. I'd given up on those.", 'wonder'],
@@ -315,7 +330,7 @@
     ],
     ['isolde', 'There are thirty-nine of them, one a year. After the first few he stopped changing the wording.'],
     ['bram', 'I rowed every one of those over.', 'sad'],
-    ['wren', "He took everyone's winter for a year, as agreed. Then it was our turn, and we never took it."],
+    ['wren', "The King took everyone's winter for a year, as agreed. Then it was our turn, and we never took it."],
   ]);
   scene('thornwood.defeat', 'defeat', { island: 'thornwood' }, [
     ['wren', 'Two roads, and we have to hold both of them.'],
@@ -333,7 +348,7 @@
     ['isolde', "It's fair, and it won't work. Five short harvests won't feed anybody."],
     ['king', 'Nobody minded when only one island was starving.', 'stern'],
     ['wren', 'How many people lived here?'],
-    ['king', 'Nine hundred. The last of them left three years ago. After that I had time to visit the neighbours.'],
+    ['king', 'Nine hundred. The last of them left three years ago. After that I started putting out your lanterns.'],
   ]);
   aside('throne.spring', 'season', { island: 'throne', season: 1, mode: CAMPAIGN }, [
     ['king', 'Snow, melting. I waited forty years to see that. I had pictured fewer archers.'],
@@ -354,10 +369,10 @@
       'king',
       "Say you win. You'll light my lantern, tell me how sorry you are, and go home. Next autumn there will be a letter.",
     ],
-    ['wren', "Then we'll have to prove it afterwards. Archers, ready."],
+    ['wren', 'Not this time. Archers, ready.'],
   ]);
   aside('king.phase1', 'bossPhase', { boss: 'king', nth: 1, mode: CAMPAIGN }, [
-    ['king', 'I was never angry about the cold. I signed up for the cold.', 'stern'],
+    ['king', 'I agreed to one winter. I was never angry about that one.', 'stern'],
   ]);
   aside('king.phase2', 'bossPhase', { boss: 'king', nth: 2, mode: CAMPAIGN }, [
     ['king', 'I took my turn. Then I took yours, thirty-nine times.', 'stern'],
@@ -372,15 +387,15 @@
     ['wren', 'Lumen?', 'wonder'],
     ['lumen', "It was Hearthrock's turn thirty-nine years ago. We're late."],
     ['king', "You'll have snow until next autumn. You have no idea what that's like."],
-    ['cinder', "I do. I'll show them.", 'glad'],
+    ['cinder', "I do. I'll show them how to get through it.", 'glad'],
     ['isolde', "We'll need food from the other four islands, yours too. It's in the agreement."],
     ['king', 'Nothing has grown here for forty years.'],
     ['moss', 'Then we start with beans. I brought some.'],
-    ['king', 'And if you light it again after a month?'],
+    ['king', 'And if you light your own lantern again after a month?'],
     ['bram', "Come and check, whenever you like. I'll row you over myself."],
   ]);
   scene('throne.defeat', 'defeat', { island: 'throne' }, [
-    ['king', "It's only your own winter. You'll find it quite manageable, for the first few years."],
+    ['king', 'Your lantern goes out tonight. You only have to live with your own winter. I had five.'],
     ['wren', "Get up, Keeper. He's right about the letters. He's wrong about what to do next."],
     ['lumen', "I'm not out yet. We try again."],
   ]);
@@ -399,7 +414,7 @@
     ['moss', "He has eleven bean plants. He'll tell you about each of them.", 'glad'],
     [
       'isolde',
-      "It's Saltmarsh's turn now. Their mayor wrote to us. They aren't quite ready, and could it wait one more year?",
+      "It's Saltmarsh's turn now. Their mayor wrote that they aren't quite ready, and asked us to wait one more year.",
     ],
     ['lumen', 'What did you tell them?'],
     ['wren', "We sent them Orrin's letters, all thirty-nine. They put their lantern out the same evening."],
@@ -410,10 +425,10 @@
   // ==================================================================================================================
   const FIRST_FOE = {
     grunt: [['wren', 'Goblins. One is easy, but they never come alone.']],
-    runner: [['wren', "Runners. They won't stop to fight, so don't leave any part of the road empty."]],
+    runner: [['wren', "Runners. They don't have much health, but they're fast. Hit them early, or slow them down."]],
     tank: [
-      ['bram', 'That one is wearing a stove. Half of my shells are going to bounce off.'],
-      ['isolde', "Fire, frost and lightning don't care about armour."],
+      ['bram', "That one's wearing a stove. Arrows and my shells won't hurt it much."],
+      ['isolde', 'Fire and frost will. They go straight through armour.'],
     ],
     shield: [
       ['isolde', 'Shieldbearers. That shield stops half of every arrow and shell. Fire and frost go straight through.'],
@@ -424,27 +439,33 @@
       ['wren', 'Gloomwings. They fly, and they cut every corner of the road.'],
       ['bram', "I can't aim that high. They're yours."],
     ],
-    digger: [
-      ['moss', "That's a Burrower. You can't hit it underground, so get it before it digs. If it's chilled, it can't."],
-    ],
+    digger: [['moss', "That's a Burrower. Nothing can hit it once it's underground. Frost stops it from digging."]],
     splitter: [
       ['cinder', "A Tar Slime. When it dies it bursts into three small ones. If fire kills it, there's only one."],
     ],
     herald: [
-      ['isolde', 'See the one with the flag? Everyone near it walks faster and is harder to hurt. Get it first.'],
+      [
+        'isolde',
+        'The one with the flag is a Standard-bearer. Everyone near it walks faster and is harder to hurt. Get it first.',
+      ],
     ],
     sapper: [
       ['bram', "That one has a bag full of something, and it's looking at my cannon."],
       ['isolde', 'Hexes. A tower that gets hit stops working for a few seconds. Kill it before it throws.'],
     ],
-    wraith: [['lumen', "There's a Shade on the road. Towers can't aim at it until frost, fire or a Beacon shows it."]],
+    wraith: [
+      [
+        'lumen',
+        "There's a Hollow Shade on the road. Towers can only see it when a Frost, Fire or Beacon tower is close to it.",
+      ],
+    ],
   };
   for (const foe in FIRST_FOE) aside('foe.' + foe, 'foe', { foe }, FIRST_FOE[foe]);
 
   const FIRST_TOWER = {
     archer: [['wren', 'Good spot. We can see the road from here.']],
-    cannon: [['bram', "She's slow to load, so make each shot count. Aim for the crowd."]],
-    frost: [['isolde', "Frost won't kill many of them. It gives your other towers more time to."]],
+    cannon: [['bram', "She's slow to load, but one shell hits everyone who's standing close together."]],
+    frost: [['isolde', "My bolts don't hurt much. They slow foes down, so your other towers get more shots."]],
     fire: [['cinder', 'Whatever I hit keeps burning after it walks away.']],
     lightning: [['tamsin', 'It hits one, then jumps to the next. The bigger the crowd, the better.']],
     thorn: [['moss', "It doesn't look like much yet. Wait until something tries to walk through it."]],
@@ -454,30 +475,32 @@
 
   const FIRST_REACTION = {
     melt: [
-      ['cinder', 'Ice first, then fire. Did you see it crack?'],
-      ['isolde', 'Thermal shock. Do that again, please. I missed the numbers.'],
+      ['cinder', 'Chill it first, then burn it. That did a lot more damage.'],
+      ['isolde', 'I was too busy watching to write anything down. Do it again, please.'],
     ],
-    superconduct: [['tamsin', "Lightning on a chilled one weakens its armour. That's worth knowing."]],
+    superconduct: [['tamsin', 'I hit a chilled one with lightning, and now everything hurts it more. Worth knowing.']],
     overload: [['bram', 'Fire and lightning together explode? And nobody told me?']],
-    shatter: [['isolde', 'Frozen things break when you hit them hard. Bram, this is your moment.']],
+    shatter: [['isolde', 'That frost made it brittle, so the next hit did a lot more. Arrows and shells both work.']],
     wildfire: [
-      ['moss', 'Careful, that sap burns.'],
+      ['moss', 'Careful, my poison burns.'],
       ['cinder', "I noticed. It's very good."],
     ],
-    photosynth: [['moss', "Roots grow faster in the light. I've been telling people that for years."]],
-    prism: [['lumen', 'My light hit the ice and split, and it burned the ones next to it. We can use that.']],
+    photosynth: [['moss', 'Light makes my roots stronger. They hurt that one now, and hold it for longer.']],
+    prism: [['lumen', 'My light hit a chilled one and split, and it burned the ones next to it. We can use that.']],
   };
   for (const reaction in FIRST_REACTION)
     aside('reaction.' + reaction, 'reaction', { reaction }, FIRST_REACTION[reaction]);
 
   aside('fusion.first', 'fusion', {}, [
     ['isolde', "Two towers on one foundation. On paper it shouldn't hold."],
-    ['cinder', "It doesn't know that. Don't tell it."],
+    ['cinder', "Well, it's holding. Let's use it."],
   ]);
   aside('mastery.first', 'mastery', {}, [['wren', 'That tower is as good as it gets. Build the defence around it.']]);
-  aside('boon.first', 'boon', {}, [['lumen', "I can give you one gift every season. It lasts until we're done here."]]);
+  aside('boon.first', 'boon', {}, [
+    ['lumen', "When a season ends, I can give you a gift. It lasts until we're done here."],
+  ]);
   aside('repair.first', 'repair', { island: 'hearthrock' }, [
-    ['bram', 'Orrin always meant to fix that one. He meant to do a lot of things.'],
+    ['bram', 'Orrin always meant to fix that one. He never found the time.'],
   ]);
   aside('secondWind.first', 'secondWind', {}, [
     ['lumen', "I went out for a second there. That was the spare wick, so it won't work twice."],
@@ -486,9 +509,16 @@
   const FIRST_AFFIX = {
     swift: [['wren', "That one's faster than the rest. Slow it down."]],
     stout: [['bram', "That one's been eating well. It'll take a few more shots."]],
-    warded: [['isolde', 'It has a ward against magic. Use arrows and shells on that one.']],
+    warded: [
+      ['isolde', 'That one is warded. Fire, frost, lightning and thorns only do about half. Use arrows and shells.'],
+    ],
     mending: [['isolde', "That one heals if you leave it alone. So don't leave it alone."]],
-    volatile: [['cinder', 'That one bursts when it dies and shuts down the towers next to it. Kill it further out.']],
+    volatile: [
+      [
+        'cinder',
+        'That one bursts when it dies, and the towers next to it stop firing for a moment. Kill it further out.',
+      ],
+    ],
   };
   for (const affix in FIRST_AFFIX) aside('affix.' + affix, 'affix', { affix }, FIRST_AFFIX[affix]);
 
@@ -534,7 +564,7 @@
   barks('title', {}, [
     ['wren', "You're back. Good, they're on the road again."],
     ['lumen', "I'm still lit. Shall we?"],
-    ['wren', 'There you are, Keeper. The archers were asking.'],
+    ['wren', 'There you are, Keeper. The archers asked where you were.'],
     ['bram', 'Cannons are clean, Keeper.'],
     ['isolde', "You're just in time. I was about to start without you."],
     ['moss', 'Evening, Keeper.'],
@@ -547,7 +577,7 @@
   barks('arrive', { island: 'hearthrock' }, [
     ['wren', 'Home ground. We know every bend of this road.'],
     ['lumen', 'Hearthrock again. I prefer it here. The view is good.'],
-    ['bram', 'I could walk this hill asleep. Please nobody make me.'],
+    ['bram', "I've lived on this hill for forty years. My knees still complain about it."],
   ]);
   barks('arrive', { island: 'saltmarsh' }, [
     ['tamsin', 'Forecast for Saltmarsh: wet.'],
@@ -566,19 +596,19 @@
   ]);
   barks('arrive', { island: 'throne' }, [
     ['king', 'You again. You know the way.', 'calm'],
-    ['wren', 'He can shut down several towers at once. Spread them out.'],
+    ['wren', 'He can stop several towers at once. Spread them out.'],
     ['lumen', 'Even I find it cold in here.'],
   ]);
   barks('arrive', { mode: 'daily' }, [
     ['lumen', "I don't know this island. It isn't on any of our charts."],
-    ['wren', "We've never been here before, and we've got one day."],
+    ['wren', "We've never been here before, and tomorrow it's a different island again."],
     ['tamsin', "I have no forecast for this place. We'll find out together."],
     ['isolde', 'A new island. Try not to break it before I have measured it.'],
     ['bram', "There's a road and a keep. That's all I need to know."],
   ]);
   barks('arrive', { mode: 'endless' }, [
     ['lumen', "There's no last wave this time, Keeper. We hold out for as long as we can."],
-    ['wren', 'No relief is coming. Build as if you have to live here.'],
+    ['wren', "They'll keep coming until they get in. Build for a long stay."],
     ['moss', 'Could be a long one. I brought a chair.'],
   ]);
 
@@ -596,12 +626,11 @@
     ['moss', 'No hurry. They have to come to us.'],
     ['tamsin', 'Forecast: goblins, heavy at times.'],
     ['lumen', "They're on the road. I can see them from up here."],
-    ['lumen', 'Another wave, Keeper. Is everything built that you wanted built?'],
+    ['lumen', 'Another wave, Keeper. Have you built everything you wanted?'],
   ]);
   // The King speaks on his own island, and on Hollow he is heard everywhere else too.
   const FAR = [
     ['king', 'You take good care of that lantern. I took good care of mine.'],
-    ['king', 'Ask your lantern where the snow goes.'],
     ['king', "You could put the lantern out yourself, and I'd call them back."],
     ['king', "I don't want your island. I only want that light out."],
   ];
@@ -627,7 +656,7 @@
     ['lumen', 'Quiet again. It never lasts, so use it.'],
     ['isolde', 'The wall will take an hour to repair. Two, if Bram helps.'],
     ['cinder', "That's all of them? I still have coals left."],
-    ['moss', 'Now is the time to build, while nobody is walking on it.'],
+    ['moss', "Now's a good time to build, while the road is empty."],
     ['tamsin', 'Forecast: quiet for a bit, then more goblins.'],
     ['wren', 'Messy, but it worked.'],
   ]);
@@ -639,7 +668,7 @@
     ['bram', "Got every one of them. I'll admit the archers helped."],
     ['cinder', 'We got all of them.'],
     ['moss', 'Nobody got through. Lovely.'],
-    ['tamsin', "Not one. I'd have lost money on that."],
+    ['tamsin', "Not one got through. I'd have bet against that."],
     ['lumen', 'Nobody even touched the door.'],
     ['lumen', 'I worried the whole time, and there was no need to.'],
   ]);
@@ -647,7 +676,7 @@
     ['wren', 'One got past.'],
     ['lumen', 'One got inside. I felt that.'],
     ['bram', 'Missed one. That was my side.'],
-    ['isolde', "There's a gap near the end of the road. We can close it."],
+    ['isolde', 'One got in. I wrote down where, so we can fix it.'],
     ['cinder', 'Sorry. I was watching the other one.'],
     ['moss', 'One got through. It walked right over my seedlings, too.'],
     ['tamsin', 'One got through. I did not see that coming, and seeing things coming is my job.'],
@@ -680,13 +709,13 @@
       ['isolde', 'Build closer to the road today. Nobody can see far.'],
     ],
     wind: [
-      ['wren', 'Crosswind. Some of our arrows are going to miss.'],
-      ['tamsin', "Strong wind until evening. Shells will drift, so use something that doesn't."],
+      ['wren', 'Crosswind. Our arrows and shells will do less damage until it drops.'],
+      ['tamsin', "Strong wind until evening. Fire, frost and lightning won't mind it."],
       ['moss', "The wind's behind them. They'll be quicker than usual."],
     ],
     storm: [
-      ['tamsin', 'Storm overhead. Lightning towers love this. The others will be slower.'],
-      ['bram', 'Was that us or the sky?'],
+      ['tamsin', 'Storm overhead. Lightning will do more damage. Everything we have will fire a bit slower.'],
+      ['bram', 'Was that thunder, or one of mine?'],
       ['lumen', 'That was close. I felt it through the glass.'],
     ],
     snow: [
@@ -703,59 +732,59 @@
   for (const weather in WEATHER) barks('weather', { weather }, WEATHER[weather]);
 
   barks('season', { season: 0 }, [
-    ['lumen', "Winter again. We've held for a whole year."],
+    ['lumen', 'Winter again. More work for me.'],
     ['tamsin', "Snow from here on. I'm fairly confident."],
     ['moss', 'Nothing to plant until spring. I can help with the walls.'],
   ]);
   barks('season', { season: 1 }, [
     ['lumen', 'The ice is melting. Spring at last.'],
     ['moss', "Everything's growing. So are the slugs."],
-    ['bram', 'Mud season. The cannons sink a bit. Allow for it.'],
-    ['wren', "Spring. Mostly mud, if you're an archer."],
+    ['bram', "Mud season. I've put planks under the cannons."],
+    ['wren', 'Spring. My archers have wet boots already.'],
   ]);
   barks('season', { season: 2 }, [
     ['cinder', 'Dry grass, long days. My favourite time of the year.'],
     ['lumen', 'The days are so long now that you hardly need me.'],
-    ['wren', "Summer. They'll be able to see us, too."],
+    ['wren', "Summer. It stays light so late that we'll see them coming from miles off."],
     ['tamsin', "Not a cloud. I've got nothing to sell."],
   ]);
   barks('season', { season: 3 }, [
     ['moss', 'Harvest time. Whatever we have now has to last.'],
     ['lumen', 'The leaves are coming down. Winter is next.'],
     ['isolde', 'The nights are getting colder. I like that. Nobody else does.'],
-    ['tamsin', 'Wind first, then fog. Then you can complain about the snow.'],
+    ['tamsin', "Wind or fog from now on. I'll let you know which."],
   ]);
 
   barks('boon', {}, [
     ['lumen', 'I was hoping you would take that one.'],
-    ['lumen', "Good choice. You'll notice it in the next wave."],
-    ['moss', 'Good pick. Give it a wave or two.'],
+    ['lumen', 'Good choice. You keep that until we leave the island.'],
+    ['moss', 'Good pick. I had my eye on that one.'],
     ['isolde', "Interesting choice. I'm writing it down."],
     ['cinder', "I'd have taken the same one."],
-    ['tamsin', "I'd have bet on the other one. Prove me wrong."],
+    ['tamsin', "I'd have bet on one of the others. Prove me wrong."],
   ]);
   barks('fusion', {}, [
     ['isolde', 'Two towers on one foundation again. My sums still say it should fall over.'],
     ['bram', "Two towers' worth of trouble in one place. I like it."],
-    ['cinder', "It held. I'm going to go and check that it held."],
+    ['cinder', "It held. I'll go and take a closer look."],
     ['lumen', "Two towers in one. Let's see what it can do."],
-    ['moss', 'I do that with apple trees. Works nearly every time.'],
+    ['moss', 'You can grow two apple trees into one like that. It works nearly every time.'],
   ]);
   barks('mastery', {}, [
-    ['wren', 'Good. That one can hold the road on its own.'],
+    ['wren', "That one's fully upgraded. I wouldn't want to walk past it."],
     ['bram', 'I carried most of those stones, for the record.'],
     ['moss', 'Fully grown, that one.'],
     ['lumen', 'I can see that one from the top of the keep.'],
   ]);
   barks('champion', {}, [
     ['wren', 'See the big one? The others are keeping out of its way.'],
-    ['isolde', 'This one has better armour than the rest. Same road, though.'],
+    ['isolde', 'This one has a lot more health than the rest. It will take a while.'],
     ['bram', 'Big one coming. Save a shell for it.'],
     ['moss', 'Look at the size of that. What do they feed it?'],
   ]);
   barks('affix', {}, [
     ['wren', "One of these isn't like the others. Watch it."],
-    ['isolde', "There's another one with a trick. Look closely before you pick a target."],
+    ['isolde', "There's another odd one. Check what it does before it gets close."],
   ]);
   barks('ability', { ability: 'meteor' }, [
     ['cinder', 'Right on top of them.'],
@@ -790,7 +819,7 @@
     ['wren', "The water's rising. That'll be the Tidemother."],
   ]);
   barks('bossArrive', { boss: 'kiln' }, [
-    ['cinder', 'The Kiln Giant. Hit him hard. He can take it, I promise.'],
+    ['cinder', "The Kiln Giant again. Make it quick, please. He's been through enough."],
     ['isolde', "The Kiln Giant. Frost cracks his armour, so use everything we've got."],
   ]);
   barks('bossArrive', { boss: 'briar' }, [
@@ -808,14 +837,14 @@
   aside('lesser.warden', 'bossArrive', { lesser: 'warden' }, [
     [
       'wren',
-      "That's one of the Warden's captains. The Warden leads the King's army, and he'll come himself before the year is out.",
+      "That's one of the Warden's captains. The Warden leads the King's army. He'll come himself before the year is out.",
     ],
   ]);
   aside('lesser.tidemother', 'bossArrive', { lesser: 'tidemother' }, [
     ['tamsin', "That's the Tidemother's daughter. Her mother lives in the bay, and she's a lot bigger."],
   ]);
   aside('lesser.kiln', 'bossArrive', { lesser: 'kiln' }, [
-    ['cinder', "That's a young giant. The old one lives in the mountain, and he's three times that size."],
+    ['cinder', "That's a young giant. The old one lives in the mountain, and he's a lot bigger."],
   ]);
   aside('lesser.briar', 'bossArrive', { lesser: 'briar' }, [
     ['moss', "That's only a shoot of the Briar Queen. She guards the rose garden, and she'll have noticed us now."],
@@ -834,18 +863,18 @@
     ['moss', "She's growing thorns like armour. Fire stops that."],
   ]);
   barks('bossPhase', {}, [
-    ['wren', "It's changing tactics. Stay on it."],
-    ['isolde', "It's doing something new. We should too."],
-    ['lumen', "We've hurt it, and now it's angry. Keep going."],
-    ['bram', 'I think we got its attention.'],
+    ['wren', 'Careful, that was new. Keep shooting.'],
+    ['isolde', "That's a new trick. I'm writing it down."],
+    ['lumen', "It's working. Keep going, all of you."],
+    ['bram', "Still standing? Right. I'll load another one."],
   ]);
   barks('bossDefeat', {}, [
-    ['wren', "It's down. Stay behind the wall until I say so."],
-    ['bram', 'I felt that one land.'],
+    ['wren', "That's the big one down. Stay behind the wall until I say so."],
+    ['bram', 'I felt the ground shake from here.'],
     ['lumen', "It's over. Is everyone all right?"],
     ['isolde', 'Finished. My hands are shaking. How interesting.'],
-    ['moss', 'Leave it there. Nobody is carrying that.'],
-    ['cinder', 'We beat that? With what we had?'],
+    ['moss', "That's done. I need to sit down for a minute."],
+    ['cinder', 'We won that? With what we had?'],
   ]);
 
   // Every sixth wave: the start of a winter (13, 25, ...) or of a summer (19, 31, ...).
@@ -877,14 +906,14 @@
       ['bram', 'Nearly.'],
     ],
     ['moss', "That's a good day's work."],
-    ['isolde', 'I wrote "we won" in the book, and underlined it. Only once.'],
+    ['isolde', 'I wrote "we won" in the book and underlined it.'],
     ['cinder', "I'd do that again. Tomorrow, though."],
     ['tamsin', 'I forecast a win this morning. I just want that written down.'],
   ]);
   again('defeat', [
     ['lumen', "I'm still lit. Give me a minute, and we'll try again."],
     ['wren', "We know where they broke through now. Let's fix that."],
-    ['moss', 'I lost a whole row of beans to frost once. I planted it again, and it grew.'],
+    ['moss', 'I lost my whole garden to frost once, and I started again. We can do that here, too.'],
     ['isolde', "I've marked where they got through. We can fix that."],
     ['bram', 'I still had shells left. Next time I load faster.'],
     ['cinder', "I'll get more wood. We're going again."],
@@ -921,8 +950,8 @@
     const R = globalThis.Run || {};
     return { island: R.island, mode: R.mode, difficulty: R.difficulty, ...ctx };
   }
-  // Nobody chats before the player has met them: Tamsin is met on Saltmarsh, Moss on Cinderpeak. The rest are there from the start.
-  const LATER = ['tamsin', 'moss'];
+  // Nobody chats before the player has met them: the crew after the first wave, Tamsin on Saltmarsh, Moss on Cinderpeak.
+  const LATER = ['bram', 'isolde', 'cinder', 'tamsin', 'moss'];
   function strangers() {
     const m = memory(),
       out = new Set(LATER);

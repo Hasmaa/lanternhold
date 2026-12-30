@@ -6,7 +6,7 @@
 // figure, so the feet sit on the bottom edge (origin 0.5, 1). Both frames of a type share one crop, so they swap
 // without a size change. Everything is baked once in init(); nothing is rendered per frame. Only starts in a browser.
 const EnemyRender = (() => {
-  const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js';
+  const THREE_URL = '../../vendor/three/three.module.js';
   const TYPES = ['grunt', 'runner', 'shield', 'swarm', 'healer', 'boss', 'tank'];
   const S = 4; // canvas pixels per logical unit (the bake is supersampled; iso.js draws it at ENEMY_SPRITE_H)
   const PAD = 3; // logical margin around each figure

@@ -1,20 +1,27 @@
-// Boons: after waves 3, 6 and 9 (in endless also 12, then after every boss) the lantern offers three cards, and one of them stays for
-// the run. They open ways to play rather than add numbers: each names what it changes in this.mods, or hooks in.
+// Boons (the player reads "gifts"): after waves 3, 6 and 9 (in endless also 12, then after every boss) the lantern offers three
+// cards, and one of them stays for the run. Most change a decision: where to build, what to combine, when to call a wave.
 //
-// Boon: { id, name, text, icon, rarity: 'common' | 'rare' | 'fabled', tags: [theme, ...], apply(game, quiet), hooks,
-//         need(game), again }
-//   apply   runs once when it is taken; quiet is true when a saved run is being restored (no gifts then)
-//   hooks   { stats(s, t, game), kill(game, p), clear(game, p), wave(game, p), leak(game, p) }, all optional
-//   need    false hides it from the offer (nothing to work on, or already as good as it gets)
-//   again   it may be taken more than once (need sets how often)
+// Boon: { id, name, text, icon, rarity: 'common' | 'rare' | 'fabled', tags: [theme, ...], plays, on(g), need(g), apply(g, quiet),
+//         hooks, with: [id, ...], here(g, type, c, r), again, old, filler }
+//   plays   it changes how the run is played, not only a number: every offer holds at least two of these when it can
+//   on      the towers it works on right now (for the card, the offer and the light that runs to them)
+//   need    false hides it from the offer: it would do nothing now, or it is already as good as it gets
+//   apply   runs once when it is taken; quiet is true when a saved run is being restored (no presents then)
+//   hooks   { stats(s, t, g), kill(g, p), clear(g, p), wave(g, p), leak(g, p), spawn(g, p) }, all optional
+//   with    gifts, or upgrades as 'frost.C2', that work well with it: the card says so when the player has one
+//   here    what it does for a tower of this type on this tile, for the label while building ('' for nothing)
+//   again   it may be taken more than once       filler  only offered when nothing better is left
+//   old     no longer offered; it stays so that a run saved with it goes on
 // game.boons      the ones taken         game.choosing  the open offer (the game holds still), or null
 // offerBoons()    draws three, opens the offer (td:boonOffer { boons }) and returns them. Seeded.
 // takeBoon(id)    takes one, closes the offer, td:boon { boon }       rerollBoons()  draws again, if a perk allows it
+// boonTouches(b), boonPartner(b)   what the card shows: the player's towers it works on, the name of what it goes well with
+// runStats.gifts  what each one has done so far: { id: { dmg, gold, saved, lives, n } }, see "what gifts have done"
 // The boon picker sets game.boonUI = true. Without it, or while the demo plays, the game picks one by itself.
 // Part of the IsoGame scene: methods go on IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
 
-// What boons change, at its starting value. Read by rules.js, firing.js, fields.js and abilities.js.
+// What boons change, at its starting value. Read by rules.js, firing.js, fields.js, combat.js and abilities.js.
 function freshMods() {
   return {
     rankMul: 1,
@@ -25,6 +32,7 @@ function freshMods() {
     dotDur: 1,
     burnStacks: 3,
     poisonCap: 10, // status effects
+    tinder: 0,
     emberWind: false,
     coldIron: 0,
     midwinter: 0,
@@ -34,30 +42,77 @@ function freshMods() {
     meteors: 1,
     novaFreeze: 0,
     bloomPoison: 0,
-    dawnLong: 1,
+    dawnKills: 0,
+    sellAll: false,
   };
 }
+// The numbers of the gifts, in one place: the texts below are held against them in tests/words.test.js.
+globalThis.GIFT = {
+  bounce: 0.4, // Bouncing Shells: the damage of the extra bounce
+  coldIron: 0.2,
+  ice: { slow: 0.25, ms: 2000, r: 0.62, every: 2 },
+  midwinter: 0.6,
+  tinder: { secs: 1.6, r: 1.15, rest: 3000 }, // seconds of all its burns at once, tiles, ms before the same foe can again
+  ember: { r: 1.6, ms: 3000 },
+  copper: 0.15,
+  crown: 10,
+  sprout: { max: 4, ms: 9000, mul: 1, cd: 750, r: 1.5, poison: 1 },
+  spore: 0.5,
+  wick: 0.06,
+  react: { base: 6, wave: 2 },
+  hands: 0.04,
+  neighbour: 0.05,
+  lone: 0.3,
+  few: { n: 8, more: 0.25 },
+  champion: 0.25,
+  haggle: 0.2,
+  mastery: 0.33,
+  interest: { pct: 0.1, max: 45 },
+  rent: 7,
+  novaFreeze: 1400,
+  dawnKill: { ms: 500, max: 10000 },
+  early: 12000,
+  abilityCd: 0.3,
+  glass: 0.2,
+  dark: { hp: 0.15, gold: 0.4 },
+  stand: { per: 0.03, max: 0.3 },
+  candle: { lives: 3, gold: 200 },
+  mend: 1,
+  warm: 0.08,
+};
 const RARITY_WEIGHT = { common: 60, rare: 30, fabled: 6 };
 
-const boonHas =
+const kinds =
   (...keys) =>
   (g) =>
-    g.towers.some((t) => keys.includes(t.key) || (t.fused && keys.includes(t.fused.with)));
-const boonCount = (g, keys) => g.towers.filter((t) => keys.includes(t.key)).length;
+    g.towers.filter((t) => keys.includes(t.key));
+const those = (is) => (g) => g.towers.filter((t) => t.eff && is(t.eff, t, g));
+const all = (g) => g.towers.filter((t) => t.key !== 'beacon');
+const burns = (s) => s.burnDps > 0;
+const poisons = (s) => s.poison > 0;
+const roots = (s) => s.rootEvery > 0 || !!s.hedge || s.special === 'pin' || s.special === 'seeds';
+const halts = (s) =>
+  roots(s) || s.freezeEvery > 0 || !!s.stun || !!s.quake || ['numb', 'frostbomb', 'static'].includes(s.special);
 // By place, not by identity: a preview asks about a copy of a tower, which must not count the tower itself as company.
 const same = (a, b) => a === b || (a.c === b.c && a.r === b.r);
 const beside = (a, b) => !same(a, b) && Math.abs(a.c - b.c) <= 1 && Math.abs(a.r - b.r) <= 1;
+const kindsBeside = (g, t) =>
+  TOWER_ORDER.filter((k) => k !== t.key && g.towers.some((o) => o.key === k && beside(o, t))).length;
+const likeBeside = (g, t) => g.towers.filter((o) => o.key === t.key && beside(o, t)).length;
+const pc = (x) => Math.round(x * 100) + '%';
 
 globalThis.BOONS = [
   // ---------- steel ----------
   {
     id: 'extraQuiver',
     name: 'Extra Quiver',
-    text: 'Archer towers shoot one extra arrow every time.',
+    text: 'Archers shoot one more arrow every time, at another foe.',
     icon: 'arrow',
     rarity: 'rare',
     tags: ['steel'],
-    need: boonHas('archer'),
+    on: kinds('archer'),
+    need: (g) => kinds('archer')(g).length > 0,
+    with: ['coldIron', 'archer.B2'],
     hooks: {
       stats(s, t) {
         if (t.key === 'archer') {
@@ -70,122 +125,138 @@ globalThis.BOONS = [
   },
   {
     id: 'ironRain',
-    name: 'Iron Rain',
-    text: 'All explosions are 25% wider.',
+    name: 'Bouncing Shells',
+    text: 'Cannon shells bounce on once more and hit for 40%.',
     icon: 'bomb',
     rarity: 'common',
     tags: ['steel'],
-    need: (g) => boonHas('cannon')(g) || g.towers.some((t) => t.eff.hotSplash),
+    plays: true,
+    on: kinds('cannon'),
+    need: (g) => kinds('cannon')(g).length > 0,
+    with: ['coldIron', 'cannon.B4'],
     hooks: {
-      stats(s) {
-        if (s.splash) s.splash *= 1.25;
-        if (s.hotSplash) s.hotSplash *= 1.25;
-        if (s.mine) s.mine = Object.assign({}, s.mine, { r: s.mine.r * 1.25 });
+      stats(s, t) {
+        if (t.key === 'cannon') {
+          s.bounce++;
+          s.lastBounce = GIFT.bounce;
+        }
       },
     },
   },
   {
     id: 'coldIron',
     name: 'Cold Iron',
-    text: 'Arrows and shells do 25% more damage to chilled foes.',
+    text: 'Arrows and shells do 20% more damage to chilled foes.',
     icon: 'swords',
     rarity: 'rare',
     tags: ['steel', 'frost'],
-    need: (g) => boonHas('archer', 'cannon')(g) && boonHas('frost')(g),
+    plays: true,
+    on: kinds('archer', 'cannon'),
+    need: (g) => kinds('archer', 'cannon')(g).length > 0 && g.towers.some((t) => t.eff.slow > 0),
+    with: ['deepWinter', 'extraQuiver', 'ironRain', 'frost.B2', 'frost.C2'],
     apply(g) {
-      g.mods.coldIron = 0.25;
+      g.mods.coldIron = GIFT.coldIron;
     },
   },
   // ---------- frost ----------
   {
     id: 'deepWinter',
-    name: 'Deep Winter',
-    text: 'Chilled foes stay slow twice as long, and walk even slower.',
+    name: 'Frozen Path',
+    text: 'Every 2nd Frost shot leaves ice that slows foes by 25%.',
     icon: 'frost',
     rarity: 'common',
     tags: ['frost'],
-    need: boonHas('frost'),
-    apply(g) {
-      g.mods.slowDur *= 2;
-    },
+    plays: true,
+    on: kinds('frost'),
+    need: (g) => kinds('frost')(g).length > 0,
+    with: ['coldIron', 'frost.C2'],
     hooks: {
-      stats(s) {
-        s.slow *= 1.07;
+      stats(s, t) {
+        if (t.key !== 'frost') return;
+        // A tower that makes ice already makes it last twice as long.
+        s.ice = s.ice
+          ? Object.assign({}, s.ice, { ms: s.ice.ms * 2 })
+          : Object.assign({ gift: 'deepWinter' }, GIFT.ice);
       },
     },
   },
   {
     id: 'midwinter',
     name: 'Midwinter',
-    text: 'Frozen or held foes take 60% more damage, chilled ones 20%.',
+    text: 'Frozen, stunned or held foes take 60% more damage.',
     icon: 'frost',
     rarity: 'fabled',
     tags: ['frost', 'nature'],
-    need: boonHas('frost', 'thorn', 'lightning'),
+    plays: true,
+    on: those(halts),
+    need: (g) => g.towers.some((t) => halts(t.eff)) || g.hasAbility('bloom') || g.mods.novaFreeze > 0,
+    with: ['deepRoots', 'longNight', 'frost.A3', 'cannon.A4', 'thorn.B2', 'lightning.B2'],
     apply(g) {
-      g.mods.midwinter = 0.6;
+      g.mods.midwinter = GIFT.midwinter;
     },
   },
   // ---------- fire ----------
   {
     id: 'dryTinder',
     name: 'Dry Tinder',
-    text: 'A foe can have 5 burns instead of 3, and burns do 30% more.',
+    text: 'A foe set on fire by 2 towers explodes, again every 3 s.',
     icon: 'flame',
     rarity: 'rare',
     tags: ['fire'],
-    need: (g) => boonCount(g, ['fire']) >= 2,
+    plays: true,
+    on: those(burns),
+    need: (g) => those(burns)(g).length >= 2,
+    with: ['everburning', 'emberWind', 'fire.A2'],
     apply(g) {
-      g.mods.burnStacks = 5;
-    },
-    hooks: {
-      stats(s) {
-        s.burnDps *= 1.3;
-      },
+      g.mods.tinder = GIFT.tinder.secs;
     },
   },
   {
     id: 'emberWind',
     name: 'Ember Wind',
-    text: 'Burns do 25% more, and spread when a burning foe dies.',
+    text: 'When a burning foe dies, foes next to it catch fire.',
     icon: 'flame',
     rarity: 'common',
     tags: ['fire'],
-    need: boonHas('fire'),
+    plays: true,
+    on: those(burns),
+    need: (g) => those(burns)(g).length > 0,
+    with: ['everburning', 'dryTinder'],
     apply(g) {
       g.mods.emberWind = true;
-    },
-    hooks: {
-      stats(s) {
-        s.burnDps *= 1.25;
-      },
     },
   },
   {
     id: 'everburning',
     name: 'Everburning',
-    text: 'Burns and poison last three times as long.',
+    text: 'Fire and poison on a foe last until it dies.',
     icon: 'flame',
     rarity: 'fabled',
     tags: ['fire', 'nature'],
-    need: boonHas('fire', 'thorn'),
+    plays: true,
+    on: those((s) => burns(s) || poisons(s)),
+    need: (g) => g.towers.some((t) => burns(t.eff) || poisons(t.eff)),
+    with: ['emberWind', 'dryTinder', 'sporeCloud', 'wildGarden', 'fire.A4'],
     apply(g) {
-      g.mods.dotDur *= 3;
+      g.mods.dotDur = 1000;
     },
   },
   // ---------- storm ----------
   {
     id: 'stormglass',
     name: 'Stormglass',
-    text: 'Lightning jumps to two more foes, and jumps further.',
+    text: 'Lightning jumps on to 2 more foes, half a tile further.',
     icon: 'bolt',
     rarity: 'common',
     tags: ['storm'],
-    need: boonHas('lightning'),
+    on: those((s) => s.chain > 0),
+    need: (g) => g.towers.some((t) => t.eff.chain > 0),
+    with: ['copperVeins', 'lightning.A2'],
     hooks: {
       stats(s) {
         if (s.chain) {
           s.chain += 2;
+          s.moreHops = 2;
           s.chainRange += 0.5;
         }
       },
@@ -194,18 +265,21 @@ globalThis.BOONS = [
   {
     id: 'copperVeins',
     name: 'Copper Veins',
-    text: 'Lightning towers do +15% for each one beside them (max 45%).',
+    text: 'Lightning does 15% more per Lightning beside it, up to 45%.',
     icon: 'bolt',
     rarity: 'rare',
     tags: ['storm', 'place'],
-    need: (g) => boonCount(g, ['lightning']) >= 2,
+    plays: true,
+    on: kinds('lightning'),
+    need: (g) => kinds('lightning')(g).length >= 2 && !g.hasBoon('loneWatch'),
+    with: ['stormglass'],
+    here(g, type, c, r) {
+      const n = type === 'lightning' ? Math.min(3, likeBeside(g, { key: type, c, r })) : 0;
+      return n ? `${pc(GIFT.copper * n)} more damage here` : '';
+    },
     hooks: {
       stats(s, t, g) {
-        if (t.key === 'lightning') {
-          let n = 0;
-          for (const o of g.towers) if (o.key === 'lightning' && beside(o, t)) n++;
-          s.damage *= 1 + 0.15 * Math.min(3, n);
-        }
+        if (t.key === 'lightning') s.damage *= 1 + GIFT.copper * Math.min(3, likeBeside(g, t));
       },
     },
   },
@@ -216,10 +290,16 @@ globalThis.BOONS = [
     icon: 'crown',
     rarity: 'fabled',
     tags: ['storm'],
+    plays: true,
+    with: ['firstLight'],
     hooks: {
       kill(g) {
         g.crownN = (g.crownN || 0) + 1;
-        if (g.crownN % 10 === 0) g.skyBolt(null, g.strongestNear(null, 0), 80 + 30 * g.wave, 0.9, 500);
+        if (g.crownN % GIFT.crown !== 0) return;
+        const e = g.strongestNear(null, 0);
+        if (!e) return;
+        g.asGift('stormCrown', () => g.skyBolt(null, e, 80 + 30 * g.wave, 0.9, 500));
+        g.giftDid('stormCrown');
       },
     },
   },
@@ -227,13 +307,21 @@ globalThis.BOONS = [
   {
     id: 'oldGrowth',
     name: 'Old Growth',
-    text: 'Poison can build up to 20 on a foe instead of 10.',
-    icon: 'poison',
+    text: 'Poisoned foes that die leave a plant that bites the next.',
+    icon: 'bloom',
     rarity: 'rare',
     tags: ['nature'],
-    need: boonHas('thorn'),
-    apply(g) {
-      g.mods.poisonCap = 20;
+    plays: true,
+    on: kinds('thorn'),
+    need: (g) => kinds('thorn')(g).length > 0,
+    with: ['sporeCloud', 'thorn.C2'],
+    hooks: {
+      stats(s, t) {
+        if (t.key !== 'thorn') return;
+        s.sprout = s.sprout
+          ? Object.assign({}, s.sprout, { max: s.sprout.max + 3 })
+          : Object.assign({ gift: 'oldGrowth' }, GIFT.sprout);
+      },
     },
   },
   {
@@ -243,7 +331,9 @@ globalThis.BOONS = [
     icon: 'thorn',
     rarity: 'common',
     tags: ['nature'],
-    need: (g) => boonHas('thorn')(g) || g.hasAbility('bloom'),
+    on: those(roots),
+    need: (g) => g.towers.some((t) => roots(t.eff)) || g.hasAbility('bloom'),
+    with: ['midwinter', 'thorn.B2'],
     apply(g) {
       g.mods.rootDur *= 2;
     },
@@ -251,20 +341,27 @@ globalThis.BOONS = [
   {
     id: 'sporeCloud',
     name: 'Spore Cloud',
-    text: 'A poisoned foe that dies poisons the ones next to it.',
+    text: 'A poisoned foe that dies gives half its poison to the next.',
     icon: 'poison',
     rarity: 'rare',
     tags: ['nature'],
-    need: boonHas('thorn'),
+    plays: true,
+    on: those(poisons),
+    need: (g) => g.towers.some((t) => poisons(t.eff)),
+    with: ['everburning', 'oldGrowth', 'wildGarden', 'thorn.A2'],
     hooks: {
       kill(g, { e }) {
         const p = e.poison;
         if (!p || !p.stacks) return;
+        let any = false;
         for (let i = 0; i < g.enemies.length; i++) {
           const o = g.enemies[i];
-          if (o !== e && g.onRoad(o) && (o.x - e.x) * (o.x - e.x) + (o.y - e.y) * (o.y - e.y) <= 1.7)
-            g.applyPoison(o, Math.ceil(p.stacks * 0.4), p.dps, 4000, p.src);
+          if (o !== e && g.onRoad(o) && (o.x - e.x) * (o.x - e.x) + (o.y - e.y) * (o.y - e.y) <= 1.7) {
+            any = true;
+            g.asGift('sporeCloud', () => g.applyPoison(o, Math.ceil(p.stacks * GIFT.spore), p.dps, 4000, p.src));
+          }
         }
+        if (any) g.giftDid('sporeCloud');
       },
     },
   },
@@ -276,12 +373,14 @@ globalThis.BOONS = [
     icon: 'lantern',
     rarity: 'rare',
     tags: ['light', 'place'],
-    need: boonHas('beacon'),
+    on: kinds('beacon'),
+    need: (g) => kinds('beacon')(g).length > 0,
+    with: ['beacon.A2'],
     hooks: {
       stats(s, t) {
         if (t.key === 'beacon') {
           s.range += 1;
-          s.lift += 0.06;
+          s.lift += GIFT.wick;
           if (s.beam) s.beam = Object.assign({}, s.beam, { len: s.beam.len + 0.5 });
         }
       },
@@ -291,13 +390,14 @@ globalThis.BOONS = [
   {
     id: 'alchemistsHour',
     name: "Alchemist's Hour",
-    text: 'Every reaction also does extra damage to the foe it hits.',
+    text: 'Reactions do 6 more damage, and 2 more for each wave.',
     icon: 'spark',
     rarity: 'rare',
     tags: ['reaction'],
-    need: (g) =>
-      new Set(g.towers.map((t) => AURA_OF[t.def.type]).filter(Boolean)).size + g.towers.filter((t) => t.fused).length >=
-      2,
+    plays: true,
+    on: (g) => g.towers.filter((t) => g.towers.some((o) => o !== t && reactionOf(t, o))),
+    need: (g) => g.towers.some((t) => g.towers.some((o) => o !== t && reactionOf(t, o))),
+    with: ['closeBonds'],
     apply(g) {
       g.mods.reactBurst = 1;
     },
@@ -305,11 +405,13 @@ globalThis.BOONS = [
   {
     id: 'closeBonds',
     name: 'Close Bonds',
-    text: 'Fusing two towers is free.',
+    text: 'Fusing two towers costs nothing instead of 90 gold.',
     icon: 'link',
     rarity: 'common',
     tags: ['fusion'],
-    need: (g) => g.towers.filter((t) => t.key !== 'beacon' && !t.fused).length >= 2,
+    plays: true,
+    need: (g) => new Set(g.towers.filter((t) => t.key !== 'beacon' && !t.fused).map((t) => t.key)).size >= 2,
+    with: ['manyHands', 'alchemistsHour', 'fewAndProud'],
     apply() {
       COSTS.merge = 0;
     },
@@ -321,7 +423,8 @@ globalThis.BOONS = [
     icon: 'gem',
     rarity: 'rare',
     tags: ['fusion'],
-    need: (g) => g.towers.length >= 2,
+    old: true,
+    on: (g) => g.towers.filter((t) => t.fused),
     apply(g) {
       const k = 1 / g.mods.fuseShare;
       g.mods.fuseShare = 1;
@@ -335,12 +438,15 @@ globalThis.BOONS = [
     icon: 'gem',
     rarity: 'fabled',
     tags: ['fusion'],
+    plays: true,
+    on: all,
     need: (g) => g.towers.some((t) => t.fused),
+    with: ['closeBonds'],
     hooks: {
       stats(s, t, g) {
         let n = 0;
         for (const o of g.towers) if (o.fused && !same(o, t)) n++;
-        boonLift(s, 1 + 0.04 * Math.min(8, n));
+        boonLift(s, 1 + GIFT.hands * Math.min(8, n));
       },
     },
   },
@@ -348,16 +454,21 @@ globalThis.BOONS = [
   {
     id: 'goodNeighbours',
     name: 'Good Neighbours',
-    text: 'Towers do +5% for each different kind of tower beside them.',
+    text: 'Towers do 5% more damage per other tower kind beside them.',
     icon: 'house',
     rarity: 'rare',
     tags: ['place'],
-    need: (g) => g.towers.length >= 4 && !g.hasBoon('loneWatch'),
+    plays: true,
+    on: (g) => all(g).filter((t) => kindsBeside(g, t) > 0),
+    need: (g) => !g.hasBoon('loneWatch') && all(g).filter((t) => kindsBeside(g, t) > 0).length >= 2,
+    with: ['haggler', 'movingDay'],
+    here(g, type, c, r) {
+      const n = type === 'beacon' ? 0 : kindsBeside(g, { key: type, c, r });
+      return n ? `${pc(GIFT.neighbour * n)} more damage here` : '';
+    },
     hooks: {
       stats(s, t, g) {
-        let n = 0;
-        for (const k of TOWER_ORDER) if (k !== t.key && g.towers.some((o) => o.key === k && beside(o, t))) n++;
-        boonLift(s, 1 + 0.05 * n);
+        boonLift(s, 1 + GIFT.neighbour * kindsBeside(g, t));
       },
     },
   },
@@ -368,10 +479,20 @@ globalThis.BOONS = [
     icon: 'eye',
     rarity: 'rare',
     tags: ['place'],
-    need: (g) => !g.hasBoon('goodNeighbours') && !g.hasBoon('copperVeins'),
+    plays: true,
+    on: (g) => all(g).filter((t) => g.loneAt(t.c, t.r)),
+    need: (g) =>
+      !g.hasBoon('goodNeighbours') && !g.hasBoon('copperVeins') && all(g).filter((t) => g.loneAt(t.c, t.r)).length >= 2,
+    with: ['movingDay', 'fewAndProud'],
+    here: (g, type, c, r) =>
+      type === 'beacon'
+        ? ''
+        : g.loneAt(c, r)
+          ? `${pc(GIFT.lone)} more damage here`
+          : 'nothing here, a tower stands next to it',
     hooks: {
       stats(s, t, g) {
-        if (!g.towers.some((o) => beside(o, t))) boonLift(s, 1.3);
+        if (!g.towers.some((o) => beside(o, t))) boonLift(s, 1 + GIFT.lone);
       },
     },
   },
@@ -382,24 +503,54 @@ globalThis.BOONS = [
     icon: 'rank',
     rarity: 'rare',
     tags: ['place'],
-    need: (g) => g.towers.length <= 9,
+    plays: true,
+    on: (g) => (g.towers.length <= GIFT.few.n ? all(g) : []),
+    need: (g) => g.towers.length <= GIFT.few.n,
+    with: ['oldFriends', 'closeBonds', 'loneWatch', 'movingDay'],
+    here(g) {
+      const n = g.towers.length + 1;
+      return n === GIFT.few.n + 1 ? 'ends with this tower' : n > GIFT.few.n ? '' : `tower ${n} of ${GIFT.few.n}`;
+    },
     hooks: {
       stats(s, t, g) {
-        if (g.towers.length <= 8) boonLift(s, 1.25);
+        if (g.towers.length <= GIFT.few.n) boonLift(s, 1 + GIFT.few.more);
       },
     },
   },
   {
     id: 'oldGuard',
-    name: 'The Old Guard',
-    text: 'Towers gain ranks twice as fast, and ranks count double.',
+    name: 'The Champion',
+    text: 'Your tower with the most kills fires 25% faster.',
     icon: 'rank',
     rarity: 'rare',
     tags: ['place'],
-    need: (g) => g.towers.length > 0,
+    plays: true,
+    on: (g) => [g.mostKills()].filter(Boolean),
+    need: (g) => !!g.mostKills(),
+    with: ['oldFriends', 'archer.A4'],
     apply(g) {
-      g.mods.rankMul = 2;
-      g.mods.xpMul *= 2;
+      g.crownChampion();
+    },
+    hooks: {
+      stats(s, t, g) {
+        if (g.champion && same(g.champion, t)) s.cooldown /= 1 + GIFT.champion;
+      },
+      wave: (g) => g.crownChampion(),
+      clear: (g) => g.crownChampion(),
+    },
+  },
+  {
+    id: 'movingDay',
+    name: 'Moving Day',
+    text: 'Selling a tower pays back all the gold it cost you.',
+    icon: 'bag',
+    rarity: 'common',
+    tags: ['gold', 'place'],
+    plays: true,
+    need: (g) => g.towers.length > 0,
+    with: ['loneWatch', 'goodNeighbours', 'fewAndProud'],
+    apply(g) {
+      g.mods.sellAll = true;
     },
   },
   // ---------- gold ----------
@@ -410,19 +561,22 @@ globalThis.BOONS = [
     icon: 'coin',
     rarity: 'common',
     tags: ['gold'],
+    with: ['goodNeighbours'],
     apply() {
-      COSTS.tower *= 0.8;
+      COSTS.tower *= 1 - GIFT.haggle;
     },
   },
   {
     id: 'oldFriends',
     name: 'Old Friends',
-    text: 'Masteries, the last upgrades, cost a third less.',
+    text: "Masteries, a tower's fourth upgrade, cost a third less.",
     icon: 'coin',
     rarity: 'rare',
     tags: ['gold'],
+    plays: true,
+    with: ['fewAndProud', 'oldGuard'],
     apply() {
-      COSTS.mastery *= 0.67;
+      COSTS.mastery *= 1 - GIFT.mastery;
     },
   },
   {
@@ -432,9 +586,11 @@ globalThis.BOONS = [
     icon: 'coin',
     rarity: 'common',
     tags: ['gold'],
+    plays: true,
+    with: ['spentCandle', 'beacon.B4'],
     hooks: {
       clear(g) {
-        g.addGold(Math.min(45, Math.round(g.gold * 0.1)));
+        g.giftGold('carefulKeeper', Math.min(GIFT.interest.max, Math.round(g.gold * GIFT.interest.pct)));
       },
     },
   },
@@ -445,34 +601,41 @@ globalThis.BOONS = [
     icon: 'ruin',
     rarity: 'common',
     tags: ['gold'],
-    need: (g) => g.ruins.some((o) => o.level),
+    old: true,
     hooks: {
       clear(g) {
-        g.addGold(9 * g.ruins.filter((o) => o.level).length);
+        g.giftGold('goldenVein', 9 * g.ruins.filter((o) => o.level).length);
       },
     },
   },
   {
     id: 'openGate',
     name: 'Stonemasons',
-    text: 'Repairing and improving ruins costs half as much.',
+    text: 'Repairs cost half. Each repaired ruin pays 7 gold a wave.',
     icon: 'ruin',
     rarity: 'common',
     tags: ['gold', 'place'],
+    plays: true,
     need: (g) => g.ruins.some((o) => o.level < 2),
     apply() {
       COSTS.repair = 0.5;
     },
+    hooks: {
+      clear(g) {
+        g.giftGold('openGate', GIFT.rent * g.ruins.filter((o) => o.level).length);
+      },
+    },
   },
-  // ---------- the keeper's abilities ----------
+  // ---------- the keeper's abilities, and calling waves ----------
   {
     id: 'twinStars',
     name: 'Twin Stars',
-    text: 'Your meteor is followed by a second one.',
+    text: 'Your Meteor is followed by a second one.',
     icon: 'meteor',
     rarity: 'rare',
     tags: ['ability', 'fire'],
     need: (g) => g.hasAbility('meteor'),
+    with: ['quickHands'],
     apply(g) {
       g.mods.meteors = 2;
     },
@@ -480,13 +643,15 @@ globalThis.BOONS = [
   {
     id: 'longNight',
     name: 'Long Night',
-    text: 'Frost Nova also freezes everyone it hits for 1.4 seconds.',
+    text: 'Frost Nova also freezes everyone it hits for 1.4 s.',
     icon: 'nova',
     rarity: 'common',
     tags: ['ability', 'frost'],
+    plays: true,
     need: (g) => g.hasAbility('nova'),
+    with: ['midwinter', 'quickHands'],
     apply(g) {
-      g.mods.novaFreeze = 1400;
+      g.mods.novaFreeze = GIFT.novaFreeze;
     },
   },
   {
@@ -497,6 +662,7 @@ globalThis.BOONS = [
     rarity: 'common',
     tags: ['ability', 'nature'],
     need: (g) => g.hasAbility('bloom'),
+    with: ['everburning', 'sporeCloud', 'quickHands'],
     apply(g) {
       g.mods.bloomPoison = 6;
     },
@@ -504,37 +670,53 @@ globalThis.BOONS = [
   {
     id: 'longMorning',
     name: 'Long Morning',
-    text: 'Dawnlight lasts twice as long.',
+    text: 'Kills in Dawnlight keep it up 0.5 s longer, 10 s at most.',
     icon: 'dawn',
     rarity: 'common',
     tags: ['ability', 'light'],
+    plays: true,
     need: (g) => g.hasAbility('dawn'),
+    with: ['firstLight', 'quickHands'],
     apply(g) {
-      g.mods.dawnLong = 2;
+      g.mods.dawnKills = GIFT.dawnKill.ms;
+    },
+    hooks: {
+      kill(g) {
+        const D = GIFT.dawnKill;
+        if (!(g.dawnUntil > g.gameTime) || g.dawnMore >= D.max) return;
+        g.dawnMore += D.ms;
+        g.dawnUntil += D.ms;
+        g.giftDid('longMorning');
+      },
     },
   },
   {
     id: 'quickHands',
     name: 'Quick Hands',
-    text: 'Abilities take 30% less time to recharge.',
+    text: 'Your abilities are ready 30% sooner.',
     icon: 'hourglass',
     rarity: 'rare',
     tags: ['ability'],
+    with: ['twinStars', 'longNight', 'wildGarden', 'longMorning'],
     apply(g) {
-      g.mods.abilityCd *= 0.7;
-      for (const k of ABILITY_KINDS) g[k + 'Cd'] *= 0.7;
+      g.mods.abilityCd *= 1 - GIFT.abilityCd;
+      for (const k of ABILITY_KINDS) g[k + 'Cd'] *= 1 - GIFT.abilityCd;
     },
   },
   {
     id: 'firstLight',
     name: 'First Light',
-    text: 'Every wave starts with 10 seconds of Dawnlight.',
+    text: 'Call a wave early and towers fire 50% faster for 12 s.',
     icon: 'dawn',
-    rarity: 'fabled',
-    tags: ['ability', 'light'],
+    rarity: 'rare',
+    tags: ['call', 'light'],
+    plays: true,
+    with: ['longMorning', 'stormCrown'],
     hooks: {
-      wave(g) {
-        g.shineDawn(10000);
+      wave(g, p) {
+        if (!(p && p.early > 0)) return;
+        g.shineDawn(GIFT.early);
+        g.giftDid('firstLight');
       },
     },
   },
@@ -542,14 +724,17 @@ globalThis.BOONS = [
   {
     id: 'glassLantern',
     name: 'Glass Lantern',
-    text: 'Towers do 25% more damage, but every leak costs double.',
+    text: 'Towers do 20% more damage. Each lost life counts double.',
     icon: 'lantern',
     rarity: 'rare',
     tags: ['risk'],
+    plays: true,
+    on: all,
     need: (g) => g.lives >= 6,
+    with: ['lastStand', 'mendingLight'],
     hooks: {
       stats(s) {
-        boonLift(s, 1.25);
+        boonLift(s, 1 + GIFT.glass);
       },
       leak(g, p) {
         g.lives -= p.cost;
@@ -563,62 +748,67 @@ globalThis.BOONS = [
     icon: 'skull',
     rarity: 'rare',
     tags: ['risk', 'gold'],
+    plays: true,
+    with: ['beacon.B2'],
     apply(g) {
-      if (g.foeMods) {
-        g.foeMods.hp *= 1.15;
-        g.foeMods.gold *= 1.4;
-      } else g.plainDark = true;
+      g.foeMods.hp *= 1 + GIFT.dark.hp;
+      g.foeMods.gold *= 1 + GIFT.dark.gold;
     },
     hooks: {
-      spawn(g, { e }) {
-        if (g.plainDark) {
-          e.hp *= 1.15;
-          e.maxHp *= 1.15;
-        }
-      },
       kill(g, { reward }) {
-        if (g.plainDark) g.addGold(reward * 0.4);
+        g.giftSum('hungryDark', 'gold', (reward * GIFT.dark.gold) / (1 + GIFT.dark.gold));
       },
     },
   },
   {
     id: 'lastStand',
     name: 'Last Stand',
-    text: 'With eight lives or fewer, towers fire 35% faster.',
+    text: 'Towers fire 3% faster per life you have lost, up to 30%.',
     icon: 'heart',
     rarity: 'common',
     tags: ['risk'],
+    plays: true,
+    on: all,
+    need: (g) => (g.maxLives || 20) - g.lives >= 4 || g.hasBoon('spentCandle'),
+    with: ['spentCandle', 'glassLantern'],
     apply(g) {
-      g.mods.lastStand = 0.35;
+      g.mods.lastStand = GIFT.stand.per;
     },
   },
   {
     id: 'spentCandle',
     name: 'Spent Candle',
-    text: 'Lose 3 lives now and get 260 gold.',
+    text: 'Lose 3 lives now and get 200 gold.',
     icon: 'heart',
     rarity: 'common',
     tags: ['risk', 'gold'],
+    plays: true,
     need: (g) => g.lives >= 8,
+    with: ['lastStand', 'mendingLight', 'carefulKeeper'],
     apply(g, quiet) {
-      if (!quiet) {
-        g.lives -= 3;
-        g.addGold(260);
-      }
+      if (quiet) return;
+      g.lives -= GIFT.candle.lives;
+      g.giftGold('spentCandle', GIFT.candle.gold);
     },
   },
   // ---------- always welcome ----------
   {
     id: 'mendingLight',
     name: 'Mending Light',
-    text: 'You get one life back after every wave without a leak.',
+    text: 'A wave that lets nobody through gives one life back.',
     icon: 'heart',
     rarity: 'common',
     tags: ['light'],
-    need: (g) => g.lives < (g.maxLives || 20),
+    need: (g) => g.lives <= (g.maxLives || 20) - 3,
+    with: ['spentCandle', 'glassLantern'],
     hooks: {
       clear(g, p) {
-        if (p.flawless) g.lives = Math.min(g.maxLives || 20, g.lives + 1);
+        const max = g.maxLives || 20;
+        if (!p.flawless || g.lives >= max) return;
+        const got = Math.min(GIFT.mend, max - g.lives);
+        g.lives += got;
+        g.giftSum('mendingLight', 'lives', got);
+        g.giftDid('mendingLight');
       },
     },
   },
@@ -630,10 +820,12 @@ globalThis.BOONS = [
     rarity: 'common',
     tags: ['steady'],
     again: true,
+    filler: true,
+    on: all,
     need: (g) => g.boons.filter((b) => b.id === 'warmHands').length < 5,
     hooks: {
       stats(s) {
-        boonLift(s, 1.08);
+        boonLift(s, 1 + GIFT.warm);
       },
     },
   },
@@ -654,7 +846,11 @@ Object.assign(IsoGame.prototype, {
     this.offerN = 0;
     this.goldAcc = 0;
     this.crownN = 0;
-    this.plainDark = false;
+    this.champion = null;
+    this.giftNow = null; // the gift whose doing the damage of this moment is, and its share of it
+    this.giftPart = 1;
+    this.giftSeen = {}; // when each one last did something, for its medal
+    this.runStats.gifts = {};
     this.boonHooks = { stats: [], kill: [], clear: [], wave: [], leak: [], spawn: [] };
     this.boonRerolls = this.sagaMod('boonReroll');
     this.listen('td:kill', (p) => this.runBoons('kill', p));
@@ -665,6 +861,8 @@ Object.assign(IsoGame.prototype, {
       this.runBoons('clear', p);
       if (!p.final && p.wave % (p.wave > 12 ? 6 : 3) === 0) this.offerBoons(); // past wave 12, each fallen boss leaves one
     });
+    this.listen('td:hit', (p) => this.creditHit(p));
+    this.creditSavings();
   },
   // A number from the campaign's perks and twists (saga.js), 0 without them.
   sagaMod(key) {
@@ -673,49 +871,193 @@ Object.assign(IsoGame.prototype, {
 
   runBoons(hook, p) {
     const list = this.boonHooks[hook];
-    for (let i = 0; i < list.length; i++) list[i](this, p);
+    for (let i = 0; i < list.length; i++) list[i].hooks[hook](this, p);
   },
-  // Called by effectiveStats for every tower: the boons that change what towers can do.
+  // Called by effectiveStats for every tower: the boons that change what towers can do. t.gains notes what share of the
+  // tower's damage each of them adds: [id, share, id, share, ...], or null.
   boonStats(s, t) {
     const list = this.boonHooks.stats;
-    for (let i = 0; i < list.length; i++) list[i](s, t, this);
+    let gains = null;
+    for (let i = 0; i < list.length; i++) {
+      const was = s.damage / s.cooldown;
+      list[i].hooks.stats(s, t, this);
+      const now = s.damage / s.cooldown;
+      if (now > was) (gains || (gains = [])).push(list[i].id, 1 - was / now);
+    }
+    t.gains = gains;
   },
   hasBoon(id) {
     return this.boons.some((b) => b.id === id);
   },
 
+  // The tower with the most kills, or null before the first one.
+  mostKills() {
+    let best = null;
+    for (const t of this.towers) if (t.kills > (best ? best.kills : 0)) best = t;
+    return best;
+  },
+  crownChampion() {
+    const t = this.mostKills(),
+      was = this.champion;
+    if (t === was) return;
+    this.champion = t;
+    if (was && this.towers.includes(was)) this.refreshEff(was);
+    if (!t) return;
+    this.refreshEff(t);
+    if (!this.restoring) this.events.emit('td:champion', { t });
+  },
+
+  // ---------- what gifts have done ----------
+  giftSum(id, what, n) {
+    if (!(n > 0)) return;
+    const G = this.runStats.gifts || (this.runStats.gifts = {}),
+      o = G[id] || (G[id] = {});
+    o[what] = (o[what] || 0) + n;
+  },
+  // A gift has just done something: its medal in the HUD gives a small sign.
+  giftDid(id, n = 1) {
+    this.giftSum(id, 'n', n);
+    this.giftSeen[id] = this.gameTime;
+  },
+  giftGold(id, n) {
+    if (!(n > 0)) return;
+    this.addGold(n);
+    this.giftSum(id, 'gold', n);
+    this.giftSeen[id] = this.gameTime;
+  },
+  // Everything fn hurts is the doing of this gift.
+  asGift(id, fn) {
+    const was = this.giftNow;
+    this.giftNow = id;
+    fn();
+    this.giftNow = was;
+  },
+  creditHit({ e, dealt, src, type, tick }) {
+    if (!(dealt > 0) || !this.boons.length) return;
+    if (this.giftNow) {
+      this.giftSum(this.giftNow, 'dmg', dealt * this.giftPart);
+      this.giftSeen[this.giftNow] = this.gameTime;
+      return;
+    }
+    const M = this.mods,
+      now = this.gameTime;
+    if (M.coldIron && type === 'phys' && e.slowUntil > now)
+      this.giftSum('coldIron', 'dmg', dealt * (1 - 1 / (1 + M.coldIron)));
+    if (M.midwinter && (e.stunUntil > now || e.rootUntil > now))
+      this.giftSum('midwinter', 'dmg', dealt * (1 - 1 / (1 + M.midwinter)));
+    if (!src) return;
+    if (M.lastStand && !tick) this.giftSum('lastStand', 'dmg', dealt * (1 - 1 / this.lastStandRate()));
+    const L = src.gains;
+    if (L) for (let i = 0; i < L.length; i += 2) this.giftSum(L[i], 'dmg', dealt * L[i + 1]);
+    if (src.buffs && src.buffs.dmg > 0 && this.hasBoon('longWicks'))
+      this.giftSum('longWicks', 'dmg', (dealt * GIFT.wick) / (1 + src.buffs.dmg));
+  },
+  // What the gifts that make things cheaper have saved.
+  creditSavings() {
+    const save = (id, n) => {
+      if (this.hasBoon(id) && !this.restoring) this.giftSum(id, 'saved', n);
+    };
+    this.listen('td:build', ({ t }) => save('haggler', (t.spent * GIFT.haggle) / (1 - GIFT.haggle)));
+    this.listen('td:upgrade', ({ id, cost }) => {
+      if (NODE_TIER[id] === 4) save('oldFriends', (cost * GIFT.mastery) / (1 - GIFT.mastery));
+    });
+    this.listen('td:merge', ({ a, b }) => {
+      if (this.champion === b) this.champion = a;
+      save('closeBonds', MERGE_COST);
+    });
+    this.listen('td:repair', ({ cost }) => save('openGate', cost));
+    this.listen('td:sell', ({ t, full }) => {
+      if (this.champion === t) this.champion = null; // the next wave names another
+      if (!full) save('movingDay', t.spent * (1 - (this.sagaMod('sellBack') || 0.5)));
+    });
+  },
+  // The same in words: "4.3k damage", "120 gold", or '' while there is nothing to tell.
+  giftTally(id) {
+    const o = (this.runStats.gifts || {})[id];
+    if (!o) return '';
+    const n = shortNumber;
+    if (o.dmg >= 1) return `${n(o.dmg)} damage`;
+    const gold = (o.gold || 0) + (o.saved || 0);
+    if (gold >= 1) return o.gold ? `${n(gold)} gold` : `${n(gold)} gold saved`;
+    if (o.lives) return o.lives === 1 ? '1 life' : `${o.lives} lives`;
+    if (o.n) return o.n === 1 ? 'once' : `${n(o.n)} times`;
+    return '';
+  },
+
+  // ---------- what a card tells ----------
+  // The player's towers a gift works on right now.
+  boonTouches(b) {
+    return b.on ? b.on(this) : [];
+  },
+  // Whether it suits what stands on the board: it works on a good part of it.
+  boonFits(b) {
+    const n = this.boonTouches(b).length;
+    return n > 0 && (n >= 3 || n >= this.towers.length / 4 || b.id === 'oldGuard');
+  },
+  // What the player has that works well with this gift, by name: another gift, or an upgrade on one of the towers.
+  boonPartner(b) {
+    for (const o of this.boons)
+      if (o.id !== b.id && ((b.with || []).includes(o.id) || (o.with || []).includes(b.id))) return o.name;
+    for (const k of b.with || []) {
+      const [key, node] = k.split('.');
+      if (node && this.towers.some((t) => t.key === key && t.nodes.includes(node))) return TREES[key][node].name;
+    }
+    return '';
+  },
+  // What the gifts held say about a tower of this type on this tile, a line each: "Lone Watch: 30% more damage here".
+  giftsHere(type, c, r) {
+    const out = [];
+    for (const b of this.boons) {
+      const s = b.here && b.here(this, type, c, r);
+      if (s) out.push(`${b.name}: ${s}`);
+    }
+    return out;
+  },
+
   // ---------- the offer ----------
-  // n different cards by rarity, none already taken, none useless right now. The first card suits what the player has
-  // built (it shares a theme with their towers) when one does. Later offers hold more of the rare ones. The same seed,
-  // offer and towers give the same cards.
+  // n different cards by rarity, none already taken, none useless right now. The first suits what the player has built, the
+  // second opens another way to play, and of three at most one only changes a number. What works well with a gift or an
+  // upgrade the player has comes more often. Later offers hold more of the rare ones. The same seed, offer and towers give
+  // the same cards.
   drawBoons(n) {
     const rng = makeRng((this.mapSeed >>> 0 || 1) ^ (0x51ed270b + Math.imul(++this.offerN, 0x9e3779b1)));
-    const pool = BOONS.filter((b) => (b.again || !this.hasBoon(b.id)) && (!b.need || b.need(this))),
-      out = [];
-    const luck = 1 + 0.35 * Math.min(4, this.boons.length);
-    const weigh = (b) =>
-      (b.rarity === 'common' ? RARITY_WEIGHT.common : RARITY_WEIGHT[b.rarity] * luck) * (b.again ? 0.25 : 1);
+    let pool = BOONS.filter((b) => !b.old && (b.again || !this.hasBoon(b.id)) && (!b.need || b.need(this)));
+    const good = pool.filter((b) => !b.filler);
+    if (good.length >= n) pool = good;
+    const out = [],
+      luck = 1 + 0.35 * Math.min(4, this.boons.length),
+      W = new Map(
+        pool.map((b) => [
+          b,
+          (b.rarity === 'common' ? RARITY_WEIGHT.common : RARITY_WEIGHT[b.rarity] * luck) *
+            (this.boonPartner(b) ? 2.5 : 1) *
+            (b.on && this.towers.length > 3 && !this.boonFits(b) ? 0.4 : 1), // it would work on a tower or two of many
+        ]),
+      );
     const pick = (list) => {
       let sum = 0;
-      for (const b of list) sum += weigh(b);
+      for (const b of list) sum += W.get(b);
       let u = rng() * sum;
       for (const b of list) {
-        u -= weigh(b);
+        u -= W.get(b);
         if (u <= 0) return b;
       }
       return list[list.length - 1];
     };
-    const mine = new Set(this.towers.map((t) => BOON_THEME[t.key]));
     while (out.length < n) {
       let left = pool.filter((b) => !out.includes(b));
       if (!left.length) break;
-      if (!out.length) {
-        const suited = left.filter((b) => b.tags.some((k) => mine.has(k)));
-        if (suited.length) left = suited;
-      } else {
-        const fresh = left.filter((b) => !out.some((o) => o.tags[0] === b.tags[0]));
-        if (fresh.length) left = fresh;
-      } // three different themes
+      // Each wish holds only while something is left that meets it.
+      const wish = (is) => {
+        const l = left.filter(is);
+        if (l.length) left = l;
+      };
+      if (!out.length) wish((b) => this.boonFits(b));
+      else {
+        if (out.length === 1 || out.filter((b) => b.plays).length < 2) wish((b) => b.plays);
+        wish((b) => !out.some((o) => o.tags[0] === b.tags[0])); // three different themes
+        wish((b) => !b.tags.includes('risk') || !out.some((o) => o.tags.includes('risk')));
+      }
       out.push(pick(left));
     }
     return out;
@@ -747,7 +1089,7 @@ Object.assign(IsoGame.prototype, {
     if (!b || (!quiet && this.choosing && !this.choosing.includes(b)) || (this.hasBoon(id) && !b.again)) return false;
     this.choosing = null;
     this.boons.push(b);
-    for (const k in b.hooks) this.boonHooks[k].push(b.hooks[k]);
+    for (const k in b.hooks) this.boonHooks[k].push(b);
     if (b.apply) b.apply(this, quiet);
     this.refreshBuffs();
     this.events.emit('td:boon', { boon: b });
@@ -757,25 +1099,16 @@ Object.assign(IsoGame.prototype, {
     return true;
   },
 
-  // The card a sensible player would take: rare over common, their own themes first, risks last.
+  // The card a sensible player would take: rare over common, what suits their towers and gifts first, risks last.
   likeliestBoon(boons) {
-    const mine = new Set(this.towers.map((t) => BOON_THEME[t.key]));
     const v = (b) =>
       ({ common: 1, rare: 2, fabled: 3.5 })[b.rarity] +
-      (b.tags.some((k) => mine.has(k)) ? 1 : 0) -
-      (b.tags.includes('risk') ? 2 : 0) -
-      (b.id === 'loneWatch' ? 2 : 0);
+      (this.boonFits(b) ? 1 : 0) +
+      (this.boonPartner(b) ? 1 : 0) -
+      (b.tags.includes('risk') ? 3 : 0) -
+      (b.id === 'loneWatch' || b.id === 'movingDay' ? 2 : 0);
     let best = boons[0];
     for (const b of boons) if (v(b) > v(best)) best = b;
     return best;
   },
 });
-const BOON_THEME = {
-  archer: 'steel',
-  cannon: 'steel',
-  frost: 'frost',
-  fire: 'fire',
-  lightning: 'storm',
-  thorn: 'nature',
-  beacon: 'light',
-};
