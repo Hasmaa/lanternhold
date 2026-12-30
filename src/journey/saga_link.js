@@ -230,6 +230,7 @@ globalThis.SagaLink = (() => {
         twists: list(R.twists),
         waves: R.waves || 12,
         day: R.day || null,
+        vs: R.vs || null, // a challenge: { score, guest, ... }, see score.js
       };
     },
     saved: () => (real() ? get(() => S().savedRun(), null) : null),
@@ -251,6 +252,7 @@ globalThis.SagaLink = (() => {
     // Plays the run on screen once more, from its beginning.
     again() {
       const r = L.run();
+      if (r.vs) return L.start({ vs: r.vs });
       return L.start({ mode: r.mode, island: r.island, difficulty: r.difficulty });
     },
 
@@ -271,7 +273,7 @@ globalThis.SagaLink = (() => {
       return {
         ...d,
         name: L.island(d.biome).name,
-        twists: d.twists.map((id) => get(() => S().twist(id), null) || { id, name: cap(id), text: '' }),
+        twists: L.twists(d.twists),
         open: !!u.daily,
         endsIn: get(() => S().dailyEndsIn(), 0),
       };
@@ -295,7 +297,22 @@ globalThis.SagaLink = (() => {
         };
       let row = 0; // a day not played yet does not break the row
       for (let n = back(0).played ? 0 : 1; back(n).played; n++) row++;
-      return { days: [6, 5, 4, 3, 2, 1, 0].map(back), row };
+      const sum = get(() => P() && P().get().days, null);
+      if (sum && row && sum.last === back(back(0).played ? 0 : 1).key) row = Math.max(row, sum.row); // longer than the 60 kept days
+      return { days: [6, 5, 4, 3, 2, 1, 0].map(back), row, back };
+    },
+    twists: (ids) => ids.map((id) => get(() => S().twist(id), null) || { id, name: cap(id), text: '' }),
+    // Everything about the days played: { row, most, top, topDay }.
+    days() {
+      const d = get(() => P() && P().get().days, {}),
+        { row } = L.week();
+      return { row, most: Math.max(row, d.most || 0), top: d.top || 0, topDay: d.topDay || '' };
+    },
+    // One day of the calendar: { key, date, today, name, twists, record }.
+    dayOf(n) {
+      const { key, today } = L.week().back(n),
+        d = get(() => S().daily(key), { twists: [], biome: 'hearthrock', record: null });
+      return { key, today, name: L.island(d.biome).name, twists: L.twists(d.twists), record: d.record };
     },
     endless() {
       const u = unlocked(),
@@ -442,7 +459,7 @@ globalThis.SagaLink = (() => {
         out.text = 'Build two or three towers beside the road before you start a wave. Archers cost the least.';
         out.foe = false;
       }
-      if (r.mode === 'daily') return out; // everybody has the same tools there
+      if (r.mode === 'daily' || (r.vs && r.vs.guest)) return out; // everybody has the same tools there
       if (L.perks().some((p) => p.can)) {
         const n = L.embers();
         Object.assign(out, { act: 'almanac', label: `Spend ${n} ember${n === 1 ? '' : 's'}` });

@@ -722,15 +722,21 @@ globalThis.SettingsUI = (() => {
               null,
               isle.name,
               h('small', null, `${mode}  ·  ${g.wave ? 'Wave ' + g.wave + last : 'Before the first wave'}`),
+              r.vs && h('small', null, `Score to beat: ${Score.say(r.vs.score)}`),
             ),
-            r.mode === 'campaign' && GoalsUI.list(r.island, g),
+            r.mode === 'campaign' && !r.vs && GoalsUI.list(r.island, g),
             h(
               'div.col',
               null,
               btn('Back to the island', () => s.close(), { icon: 'play', cls: 'gold', go: true, cue: 'none' }),
               btn('Settings', () => open(), { icon: 'gear', cue: 'none' }),
               btn('How to play', () => help(), { icon: 'help', cue: 'none' }),
-              btn('Codex', () => globalThis.CodexUI?.open(), { icon: 'book', cue: 'none' }),
+              h(
+                'div.row',
+                null,
+                btn('Codex', () => globalThis.CodexUI?.open(), { icon: 'book', cue: 'none' }),
+                W3.on && btn('Photo mode', () => PhotoUI.open(), { icon: 'photo', cue: 'none' }),
+              ),
               btn(
                 'Start over',
                 async () => {

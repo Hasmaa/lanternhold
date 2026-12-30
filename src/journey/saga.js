@@ -30,6 +30,8 @@
 //              allows(kind, id)     kind 'tower' | 'ability' in this run, or 'island' | 'mode' in the campaign
 //              mod(key)             an effect's value in this run (the perks taken into it), see EFFECTS
 //              perkState(id)        { owned, can, reason }     buyPerk(id)  refundPerks()  (refunds are free)
+//              startRun({ vs })     plays a challenge (score.js): the same island, seed, twists and tools. Run.vs is then { ...it, guest }.
+//                          guest: the run counts for nothing in the profile and nobody tells the story. Only today's island counts
 //              daily(date?)         { key, seed, biome, twists, record }: the same for everybody on that date
 //              nextIsland()         the island to suggest on the chart
 //              achievements()       [{ id, name, text, secret, done, at, have, goal }]
@@ -478,11 +480,23 @@
       goals: {}, // island -> { goal id: true }, see goals.js
       daily: {}, // 'YYYY-MM-DD' -> { score, won, wave }, the last 60 played
       dailyWins: 0, // days won, each counted once
+      days: { last: '', row: 0, most: 0, top: 0, topDay: '' }, // daily islands: the last one, days in a row, the longest row, the best score
       endless: {}, // island -> { wave, score, ms }
       losses: {}, // island -> defeats since the last win there
       counters: { runs: 0, wins: 0, kills: 0, built: 0, fusions: 0, reactions: 0, flawless: 0 },
       last: { island: 'hearthrock', difficulty: 'keeper' },
     };
+  }
+  const ISDAY = /^\d{4}-\d\d-\d\d$/;
+  // A daily island was finished on this day.
+  function countDay(d, key, points) {
+    if (key > d.last) {
+      const [y, m, n] = key.split('-').map(Number);
+      d.row = d.last === dayKey(new Date(y, m - 1, n - 1, 12)) ? d.row + 1 : 1;
+      d.last = key;
+      d.most = Math.max(d.most, d.row);
+    }
+    if (points > d.top) Object.assign(d, { top: points, topDay: key });
   }
   // Takes whatever was stored and keeps only what makes sense, field by field: a damaged part never spoils the rest.
   function clean(raw) {
@@ -517,9 +531,18 @@
           if (isObj(raw.goals[id]) && raw.goals[id][o.id]) (p.goals[id] || (p.goals[id] = {}))[o.id] = true;
     if (isObj(raw.daily))
       for (const k in raw.daily)
-        if (/^\d{4}-\d\d-\d\d$/.test(k) && isObj(raw.daily[k]))
+        if (ISDAY.test(k) && isObj(raw.daily[k]))
           p.daily[k] = { score: num(raw.daily[k].score), won: !!raw.daily[k].won, wave: num(raw.daily[k].wave) };
     p.dailyWins = Math.max(0, Math.floor(num(raw.dailyWins)));
+    for (const k of Object.keys(p.daily).sort()) countDay(p.days, k, p.daily[k].score);
+    if (isObj(raw.days)) {
+      // What the kept days tell is the least; older ones are only in here.
+      const d = raw.days,
+        n = (k) => Math.max(0, Math.floor(num(d[k])));
+      if (d.last === p.days.last) p.days.row = Math.max(p.days.row, n('row'));
+      p.days.most = Math.max(p.days.most, p.days.row, n('most'));
+      if (n('top') > p.days.top && ISDAY.test(d.topDay)) Object.assign(p.days, { top: n('top'), topDay: d.topDay });
+    }
     if (isObj(raw.endless))
       for (const { id } of ISLANDS)
         if (isObj(raw.endless[id]))
@@ -708,7 +731,7 @@
   }
 
   function daily(date) {
-    const key = typeof date === 'string' && /^\d{4}-\d\d-\d\d$/.test(date) ? date : dayKey(date);
+    const key = typeof date === 'string' && ISDAY.test(date) ? date : dayKey(date);
     const seed = seedOf('lanternhold ' + key),
       rng = rngOf(seed);
     for (let i = 0; i < 4; i++) rng(); // neighbouring dates start close together; a few steps pull them apart
@@ -718,6 +741,28 @@
     while (twists.length < 2 && bag.length) twists.push(bag.splice(Math.floor(rng() * bag.length), 1)[0]);
     return { key, seed, biome, twists, record: P().daily[key] || null };
   }
+  // A challenge: the tools are those of the player who sent it. Today's island counts like any daily run, once it is open.
+  function makeVs(v) {
+    if (v.kind === 'day') {
+      makeRun({ mode: 'daily', date: v.day });
+      Run.vs = { ...v, guest: v.day !== dayKey() || !unlockedNow().daily };
+      return Run;
+    }
+    const { mode, island, difficulty, seed, towers, abilities } = v;
+    return setRun({
+      mode,
+      island,
+      biome: island,
+      difficulty,
+      seed,
+      waves: mode === 'endless' ? Infinity : 12,
+      perks: Object.fromEntries(v.perks.map((id) => [id, true])),
+      towers,
+      abilities,
+      vs: { ...v, guest: true },
+    });
+  }
+  const isGuest = () => !!(Run.vs && Run.vs.guest);
   function makeRun({ mode = 'campaign', island = 'hearthrock', difficulty = 'keeper', seed = null, date } = {}) {
     const u = unlockedNow(),
       perks = {};
@@ -755,6 +800,10 @@
     return mode === 'campaign' && (u.difficulties[island].includes(difficulty) || !DIFFICULTIES[difficulty]);
   }
   function startRun(opts = {}) {
+    if (opts.vs) {
+      dropRun();
+      return makeVs(opts.vs);
+    }
     if (!canStart(opts)) return null;
     dropRun();
     makeRun(opts);
@@ -782,7 +831,8 @@
       !(num(s.lives) > 0)
     )
       return null;
-    if (s.mode === 'daily' && s.day !== dayKey()) return null; // yesterday's island is gone
+    if (s.mode === 'daily' && s.day !== dayKey() && !s.vs) return null; // yesterday's island is gone
+    if (s.vs && !(s.vs = Challenge.parse(s.vs))) return null;
     s.waves = s.mode === 'endless' ? Infinity : 12;
     return s;
   }
@@ -790,13 +840,15 @@
   function resumeRun() {
     const s = savedRun();
     if (!s) return null;
-    makeRun({
-      mode: s.mode,
-      island: s.island,
-      difficulty: s.difficulty,
-      seed: num(s.seed) >>> 0,
-      date: s.day || undefined,
-    });
+    if (s.vs) makeVs(s.vs);
+    else
+      makeRun({
+        mode: s.mode,
+        island: s.island,
+        difficulty: s.difficulty,
+        seed: num(s.seed) >>> 0,
+        date: s.day || undefined,
+      });
     if (isObj(s.perks)) {
       Run.perks = s.perks;
       Run.mods = foldMods(Run);
@@ -816,6 +868,7 @@
       island: Run.island,
       difficulty: Run.difficulty,
       day: Run.day,
+      vs: Run.vs ? Challenge.recode(Run.vs) : null,
       perks: Run.perks,
       toolsT: Run.towers,
       toolsA: Run.abilities,
@@ -1211,6 +1264,7 @@
   let live = null; // the scene whose run is being recorded
   const NO_TALLY = Object.freeze({ kinds: {}, reactions: {} });
   function award(on, ev = {}) {
+    if (isGuest()) return [];
     const p = P(),
       s = live ? live.saga.keep : NO_TALLY,
       won = [];
@@ -1281,8 +1335,7 @@
   const isLesser = (e) => !!(e.boss && e.boss.lesser); // the younger boss at wave 6
   const bossCtx = (e) => (isLesser(e) ? { boss: 'boss', lesser: bossIdOf(e) } : { boss: bossIdOf(e) });
   const livesOf = (g) => num(g.maxLives, 20);
-  const score = (s) =>
-    Math.max(0, Math.round((s.won ? s.wave : s.wave - 1) * 100 + (s.won ? 500 + num(s.lives) * 25 : 0) + num(s.kills)));
+  const score = (s, k = live && live.saga.keep) => Score.of(s, k);
 
   function fromAddress() {
     const isle = qp('island'),
@@ -1314,7 +1367,7 @@
       staged = /[?&](wave|gold|defend|fuse)\b/.test(q());
     const S = (g.saga = {
       record: !auto && !staged, // a run set up by a test hook is not written into the profile
-      speaks: !auto || qp('story') !== null,
+      speaks: (!auto || qp('story') !== null) && !isGuest(),
       restoring: false,
       offerOpen: false,
       won: [],
@@ -1348,7 +1401,7 @@
     const K = S.keep,
       resume = Run.resume;
     Run.resume = null;
-    if (Run.mode === 'campaign' && resume) Run.seed = null; // after this one, a restart rolls a new road again
+    if (Run.mode === 'campaign' && resume && !Run.vs) Run.seed = null; // after this one, a restart rolls a new road again
     Goals.watch(g, K);
     const see = (kind, id) => {
       if (S.record && Profile.see(kind, id)) award('seen');
@@ -1593,6 +1646,7 @@
   function keepEndless(wave, g) {
     const p = P(),
       was = p.endless[Run.island];
+    if (isGuest()) return false;
     if (was && was.wave >= wave) return false;
     p.endless[Run.island] = { wave, score: wave * 100 + num(g.runStats.kills), ms: Math.round(g.gameTime) };
     return true;
@@ -1613,12 +1667,19 @@
         unlocked: [],
         achievements: [],
         goals: [], // met for the first time
-        score: score(stats),
+        score: Score.of(stats, S.keep),
+        parts: Score.parts(stats, S.keep),
+        vs: null, // a challenge: { score (to beat), beaten }
         record: false,
         best: null,
         story: [],
       };
-    if (S.record) {
+    if (Run.vs) res.vs = { score: Run.vs.score, beaten: res.score > Run.vs.score, guest: Run.vs.guest };
+    if (S.record && isGuest()) {
+      dropRun();
+      p.counters.runs++;
+      p.counters.kills += num(stats.kills);
+    } else if (S.record) {
       dropRun();
       const before = unlockedNow(false),
         farBefore = S.farBefore;
@@ -1659,6 +1720,7 @@
           won: !!stats.won || !!(was && was.won),
           wave: Math.max(stats.wave, was ? was.wave : 0),
         };
+        countDay(p.days, Run.day, res.score);
         const days = Object.keys(p.daily).sort();
         while (days.length > 60) delete p.daily[days.shift()];
       } else if (Run.mode === 'endless') {
@@ -1834,6 +1896,7 @@
     resumeRun,
     dropRun,
     daily,
+    dayKey,
     attach,
     mod,
     perkState,

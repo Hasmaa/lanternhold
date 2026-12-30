@@ -116,7 +116,7 @@ globalThis.TitleUI = (() => {
               mode(
                 'Daily',
                 'sun',
-                !day.open ? 'After Hearthrock' : day.record ? `Best today: ${day.record.score}` : day.name,
+                !day.open ? 'After Hearthrock' : day.record ? `Best today: ${Score.say(day.record.score)}` : day.name,
                 !day.open,
                 () => U.chart({ mode: 'daily' }),
                 day.open && !day.record && 'New',
@@ -138,6 +138,7 @@ globalThis.TitleUI = (() => {
         );
       },
     });
+    ShareUI.invite(); // the page was opened with a friend's challenge
   };
   return U;
 })();

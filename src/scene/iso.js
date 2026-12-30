@@ -109,6 +109,7 @@ class IsoGame extends Phaser.Scene {
     this.initUI?.(); // [ws/ux-controls-hud] ui.js, placement.js, ui_kit.js
     this.initShell?.(); // [ws/ux-shell-onboarding] shell.js
     this.initWaveUI?.(); // [ws/ux-shell-onboarding] wave_ui.js
+    this.initShare?.(); // share_ui.js: the score to beat of a challenge
     this.initCoach?.(); // [ws/ux-shell-onboarding] coach.js
     this.initFeel?.(); // src/scene/feel.js: small answers to what just happened
     if (typeof TDSettings !== 'undefined') {

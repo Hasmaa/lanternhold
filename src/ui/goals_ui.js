@@ -53,7 +53,7 @@ Object.assign(IsoGame.prototype, {
   // The goals still open on this island, or none: not in other modes, and not before the first win of all, when there is
   // enough to learn.
   openGoals() {
-    if (this.rehearsal || !this.saga || !globalThis.Profile || Run.mode !== 'campaign') return [];
+    if (this.rehearsal || !this.saga || !globalThis.Profile || Run.mode !== 'campaign' || Run.vs) return [];
     if (Run.island === 'hearthrock' && !Profile.stars('hearthrock')) return [];
     return (GOALS[Run.island] || []).filter((o) => !GoalsUI.done(Run.island, o.id));
   },

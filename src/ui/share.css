@@ -1,0 +1,96 @@
+/* Sharing, photo mode, challenges and the daily calendar (share_ui.js, photo.js, daily_ui.js). Same measures and materials as shell.css. */
+
+/* The window with the card. While the picture is taken the view jumps, so nothing of the world shows through. */
+.share .veil { background: radial-gradient(ellipse at 50% 40%, #3a2316, #140a0c); }
+.sharec { width: 84rem; }
+.halves { display: grid; grid-template-columns: 46rem 1fr; gap: 2.4rem; min-height: 0; }
+.sharec .shotbox { position: relative; aspect-ratio: 1; border-radius: 1.2rem; overflow: hidden; display: grid; place-items: center; background: #24140c; box-shadow: 0 1rem 2.6rem rgba(8, 3, 2, 0.5), inset 0 0 0 0.1rem rgba(255, 211, 120, 0.3); }
+.sharec .shotbox img { width: 100%; height: 100%; display: block; animation: develop 0.5s ease-out; -webkit-touch-callout: default; }
+.sharec .shotbox p { color: var(--sub); }
+.sharec .shotbox:not(.ready) p { animation: waiting 1.4s ease-in-out infinite; }
+@keyframes develop { from { opacity: 0; transform: scale(1.03); filter: brightness(1.8); } }
+@keyframes waiting { 50% { opacity: 0.45; } }
+.sharec .side { display: flex; flex-direction: column; gap: 1.4rem; min-width: 0; }
+.sharec pre { margin: 0; padding: 1.2rem 1.4rem; border-radius: 1.1rem; background: rgba(20, 10, 4, 0.42); box-shadow: inset 0 0 0 0.1rem rgba(255, 211, 120, 0.18); font: 400 1.4rem/1.5 Fredoka, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.sharec .btn { justify-content: flex-start; }
+.sharec .dim, .invite .dim, .daysc .dim { color: var(--sub); font-size: 1.3rem; line-height: 1.4; }
+
+/* The challenge of a link. */
+.beat { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 1.6rem; border-radius: 1.3rem; background: rgba(20, 10, 4, 0.42); box-shadow: inset 0 0 0 0.1rem rgba(255, 211, 120, 0.25); }
+.beat small { color: var(--sub); }
+.beat b { font-size: 5.6rem; line-height: 1.05; color: var(--gold); font-variant-numeric: tabular-nums; }
+.beat span { font-size: 1.6rem; font-weight: 600; }
+.invite .tw b { display: block; }
+
+/* The score on the end board. */
+.scoreb { display: flex; align-items: center; gap: 2rem; padding: 0.9rem 1.6rem; border-radius: 1.2rem; background: rgba(20, 10, 4, 0.36); box-shadow: inset 0 0 0 0.1rem rgba(255, 211, 120, 0.22); flex: none; animation: rise 0.4s backwards 0.05s; }
+.scoreb .tot { display: grid; grid-template-columns: auto auto; column-gap: 1rem; align-items: baseline; flex: none; }
+.scoreb .tot b { font-size: 3.4rem; line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.scoreb .tot em { grid-column: 1 / -1; font-style: normal; font-weight: 600; font-size: 1.35rem; }
+.scoreb.beat { display: flex; flex-direction: row; text-align: left; } .scoreb.beat em { color: #a8e06a; } .scoreb.short em { color: #ffb59a; }
+.scoreb ul { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem 2rem; }
+.scoreb li { display: flex; gap: 0.7rem; align-items: baseline; font-variant-numeric: tabular-nums; }
+.scoreb li small { color: var(--sub); }
+.gift.daysg { cursor: pointer; } .gift .on { width: 1.5rem !important; height: 1.5rem !important; }
+
+/* The last seven days on the chart open the calendar. */
+#shell button.week { width: 100%; text-align: center; border-radius: 1rem; padding: 0.8rem 0 0.4rem; }
+#shell button.week:hover { background: rgba(255, 250, 236, 0.5); }
+.week p { display: flex; align-items: center; justify-content: center; gap: 0.4rem; } .week p .ic { width: 1.4rem; height: 1.4rem; }
+
+/* The calendar. */
+.daysc { width: 78rem; }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.trio span { display: flex; flex-direction: column; align-items: center; padding: 0.9rem; border-radius: 1.2rem; background: rgba(20, 10, 4, 0.36); }
+.trio b { font-size: 3rem; line-height: 1.1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.trio small { color: var(--sub); }
+.daysc .halves { grid-template-columns: 38rem 1fr; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.4rem; align-content: start; }
+.cal .wd { text-align: center; color: var(--dim); }
+#shell .cal button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; min-height: 4.8rem; border-radius: 0.9rem; color: rgba(255, 236, 200, 0.2); }
+#shell .cal button:hover { background: rgba(255, 232, 190, 0.08); }
+#shell .cal button[aria-pressed='true'] { background: rgba(255, 211, 77, 0.16); box-shadow: inset 0 0 0 0.15rem rgba(255, 211, 77, 0.6); }
+.cal .ic { width: 2.1rem; height: 2.1rem; }
+#shell .cal small { font-size: 1.15rem; line-height: 1; color: var(--sub); }
+.cal .played .ic { color: #b98a4a; } .cal .won .ic { color: #ffb63c; filter: drop-shadow(0 0 0.5rem rgba(255, 170, 60, 0.8)); }
+#shell .cal .today small { color: var(--gold); font-weight: 600; }
+.daysc .side { display: flex; flex-direction: column; gap: 0.7rem; min-height: 0; }
+.daysc .which b { font-size: 2rem; }
+.rules { margin-top: 0.6rem; font-size: 1.3rem; } .rules summary { cursor: pointer; font-weight: 600; color: var(--sub); }
+.rules dl { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 1rem; padding-top: 0.6rem; } .rules dt { color: var(--sub); } #shell .rules dd { font-weight: 600; text-align: right; }
+
+/* Photo mode: the game's own interface is away. */
+.photographing #game { opacity: 0; } .photographing #fps { display: none; }
+#shell .scr.photo { cursor: grab; touch-action: none; } #shell .scr.photo:active { cursor: grabbing; }
+.photobar { position: absolute; left: 50%; bottom: 1.8rem; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 1rem; cursor: default; }
+.photobar p { padding: 0.5rem 1.4rem; border-radius: 1.2rem; background: rgba(30, 18, 14, 0.72); transition: opacity 0.5s; } .photobar.used p { opacity: 0; }
+.photobar .row { flex-wrap: nowrap; } .photobar .btn { white-space: nowrap; }
+.photo .flash { position: absolute; inset: 0; background: #fff6e2; opacity: 0; pointer-events: none; animation: flash 0.6s ease-out; } @keyframes flash { from { opacity: 0.4; } }
+
+/* Tall windows and phones. */
+.tall:not(.up) .sharec, .tall:not(.up) .daysc { width: min(84rem, 100vw - 2.4rem); }
+.slim .halves { grid-template-columns: 38rem 1fr; } .slim .daysc .halves { grid-template-columns: 34rem 1fr; }
+.up .sharec, .up .daysc { width: calc(100vw - 2.4rem); }
+.up .halves, .up .daysc .halves { grid-template-columns: 1fr; gap: 1.4rem; overflow-y: auto; }
+.up .sharec .shotbox { width: min(100%, 100dvh - 47rem); justify-self: center; } .up .sharec pre { padding: 0.8rem 1.2rem; font-size: 1.3rem; line-height: 1.4; } .up .sharec .dim { display: none; }
+.up .sharec .btn, .up .daysc .btn { min-height: 4.6rem; }
+.up .scoreb { flex-direction: column; align-items: stretch; gap: 0.6rem; padding: 0.9rem 1.2rem; } .up .scoreb .tot { justify-content: start; } .up .scoreb ul { justify-content: flex-start; gap: 0.1rem 1.4rem; }
+.low .sharec { width: 80rem; padding: 1.4rem 1.8rem; gap: 1rem; } .low .sharec .halves { grid-template-columns: 34rem 1fr; gap: 1.8rem; } .low .sharec .side { gap: 0.8rem; } .low .sharec pre { padding: 0.7rem 1rem; font-size: 1.2rem; line-height: 1.35; } .low .sharec .dim { display: none; } .low .sharec .col { display: grid; grid-template-columns: 1fr 1fr; } .low .sharec .btn { min-height: 5rem; font-size: 1.45rem !important; padding-left: 1.2rem !important; padding-right: 1rem !important; }
+.low .daysc { padding: 1.4rem 1.8rem; gap: 0.9rem; } .low .trio span { flex-direction: row; justify-content: center; align-items: baseline; gap: 0.8rem; padding: 0.4rem; } .low .trio b { font-size: 2.2rem; } .low .cal { gap: 0.2rem; } #shell .cal button { padding: 0.2rem 0; } .low #shell .cal button { min-height: 4.4rem; } .low .daysc .foot { display: none; } .low .daysc .halves { overflow-y: auto; }
+.low .scoreb { padding: 0.6rem 1.4rem; } .low .scoreb .tot b { font-size: 2.8rem; }
+@media (prefers-reduced-motion: reduce) { .photo .flash { display: none; } }
+/* The board with a score on it has more to hold. */
+.endc:has(.scoreb) { gap: 0.9rem; } .endc:has(.scoreb) .best .model { width: 17rem; } .endc:has(.scoreb) .best { gap: 0.1rem; }
+.pause .row .btn { white-space: nowrap; padding-left: 1.3rem !important; padding-right: 1rem !important; gap: 0.7rem; }
+/* Room above a won board for its stars; a lost one has none and may be taller. The chart gives way first. */
+html:not(.tall) .endc:has(.scoreb) { margin-top: 4.4rem; max-height: calc(100vh - 13.4rem); }
+html:not(.tall) .end.lost .endc:has(.scoreb) { margin-top: 2.4rem; max-height: calc(100vh - 7rem); }
+html:not(.tall) .endc:has(.scoreb) .best .model { width: 13rem; }
+html:not(.tall) .endc:has(.scoreb) .plot { max-height: 13rem; }
+.low .endc:has(.scoreb) { max-height: calc(100vh / 0.78 - 13rem) !important; }
+.low .end.lost .endc:has(.scoreb) { max-height: calc(100vh / 0.78 - 7rem) !important; }
+.low .endc:has(.scoreb) .best .model { width: 11rem !important; }
+.low .endc:has(.scoreb) .plot { max-height: 9.5rem !important; }
+.up .endc:has(.scoreb) .best .model { width: 11.5rem; }
+.endc:has(.scoreb) .facts { grid-template-columns: repeat(2, 1fr); }
+.endc:has(.scoreb) .facts > :nth-child(2), .endc:has(.scoreb) .facts > :nth-child(4) { display: none; } /* counted in the score */

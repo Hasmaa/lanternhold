@@ -344,8 +344,8 @@ globalThis.ChartUI = (() => {
   function days() {
     const w = SagaLink.week();
     return h(
-      'div.week',
-      null,
+      'button.week',
+      { type: 'button', title: 'Your daily islands', cue: 'none', onclick: () => DailyUI.open() },
       w.days.map((d) =>
         h(
           'span',
@@ -357,7 +357,7 @@ globalThis.ChartUI = (() => {
           h('small', null, d.today ? 'Today' : d.day),
         ),
       ),
-      w.row > 1 && h('p', null, `${w.row} days in a row`),
+      h('p', null, w.row > 1 ? `${w.row} days in a row` : 'Your daily islands', icon('next')),
     );
   }
   function draw() {
@@ -449,7 +449,7 @@ globalThis.ChartUI = (() => {
             `Best: ${best.lives} ${best.lives === 1 ? 'life' : 'lives'} left, in ${Shell.time(best.ms)}`
           : mode === 'endless'
             ? eb && `Best: wave ${eb.wave}`
-            : rec && `Your best today: ${rec.score}`;
+            : rec && `Your best today: ${Score.say(rec.score)}`;
       n.push(
         h(
           'div.in.scroll',

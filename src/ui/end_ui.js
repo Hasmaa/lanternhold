@@ -405,7 +405,7 @@ globalThis.EndUI = (() => {
       need = starLives(g.maxLives || 20)[stats.stars - 1],
       tip = won ? null : SagaLink.advice(by, g.gold, !rows.length);
     const next =
-        won && run.mode === 'campaign'
+        won && run.mode === 'campaign' && !run.vs
           ? SagaLink.islands().find((o) => o.id === SagaLink.next() && o.open && !o.stars)
           : null,
       // The last island, won for the first time: the chart shows it and says what is left.
@@ -450,6 +450,7 @@ globalThis.EndUI = (() => {
         g.scene.restart();
       },
       // The books borrow the picture of the best tower; it comes back when they are shut.
+      share = () => ShareUI.open(g, stats),
       books = (tab) => () => AlmanacUI.open(tab, () => Shell.stack.find((s) => s.name === 'end')?.redraw());
     let drawn = false;
     // Whoever presses keys to hurry here must not press the board away unread.
@@ -468,6 +469,10 @@ globalThis.EndUI = (() => {
         if (early() && (k === 'enter' || k === ' ')) return true;
         if (k === 'r') {
           again();
+          return true;
+        }
+        if (k === 's') {
+          share();
           return true;
         }
         if (k === 'm') {
@@ -501,6 +506,7 @@ globalThis.EndUI = (() => {
               !up && won && Shell.stars(stats.stars),
             ),
             h('p.lead', null, h('b', null, isle.name), ': ', lead, whole && ' All five lanterns are lit.'),
+            DailyUI.board(r),
             said && h('p.said', null, h('b', null, said.lines[0].name), said.lines[0].text),
             h(
               'div.cols',
@@ -564,6 +570,7 @@ globalThis.EndUI = (() => {
               'div.gifts',
               null,
               GoalsUI.gifts(r),
+              DailyUI.next(),
               r.record &&
                 r.best &&
                 h('span.gift.rec', null, icon('crown'), h('span', null, h('small', null, 'Record'), 'Your best yet')),
@@ -621,6 +628,7 @@ globalThis.EndUI = (() => {
                     }),
               (next || whole) && btn('Play again', again, { icon: 'again', key: 'R' }),
               !next && !whole && btn('Sea chart', chart, { icon: 'map' }),
+              btn('Share', share, { icon: 'share', key: 'S', cue: 'none' }),
               btn('Title', title, { icon: 'house', key: 'M' }),
             ),
           ),

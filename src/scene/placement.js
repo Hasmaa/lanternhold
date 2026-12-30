@@ -410,7 +410,7 @@ Object.assign(IsoGame.prototype, {
 
   // The roads whose flyers are still to come, in the next wave or in this one: ui3d.js draws their lines in the sky.
   airRoutes() {
-    if (this.over) return null;
+    if (this.over || this.posing) return null; // posing: photo mode
     if (!this.waveActive) return this.nextWaveDef()?.air;
     return this.queue.some((q) => ENEMIES[q.type]?.fly) ? this.waveDef(this.wave)?.air : null;
   },
