@@ -13,7 +13,22 @@ class IsoMenu extends Phaser.Scene {
     OX = Math.round(LW / 2 - 72);
     UIK.fresh(this);
     this.biome = SagaLink.run().biome;
-    if (typeof Music !== 'undefined') Music.playTitle?.(); // starts with the first click or key press
+    // Its song. Waking the sound takes the page a quarter of a second, so on the first visit it waits for a quiet moment, or for
+    // the first click or key press: nothing may sound before that anyway.
+    const sing = () => {
+      if (sung || TitleUI.scene !== this) return;
+      sung = true;
+      Music.playTitle?.();
+    };
+    let sung = false;
+    if (typeof Music !== 'undefined') {
+      if (Music.eng || !W3.on || W3.shown) Music.playTitle?.();
+      else {
+        for (const ev of ['pointerdown', 'pointerup', 'keydown'])
+          document.addEventListener(ev, sing, { capture: true, once: true });
+        this.time.delayedCall(4500, sing);
+      }
+    }
     this.cameras.main.setZoom(PX).setOrigin(0, 0);
     this.sky = null;
     this.leaving = false;

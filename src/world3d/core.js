@@ -2688,7 +2688,7 @@ globalThis.W3 = (() => {
     uniforms.uTime.value += dt;
     if (game.step) game.step(dt);
     stepCloudMap();
-    const slice = W.shown ? 6 : 1e9;
+    const slice = W.shown ? 6 : W.sync ? 1e9 : 40;
     if (build && !built(slice)) return false;
     sync(game);
     if (!built(slice)) return false;
@@ -2699,12 +2699,9 @@ globalThis.W3 = (() => {
     W.making = mine;
     for (const m of W.modules) guard(m, 'frame', W, game, uniforms.uTime.value, dt);
     stepLights(game, uniforms.uTime.value, dt);
-    if (!W.shown) compileAll();
-    else if (!warmList || warmList.length) warmStep(dt);
-    if (!W.shown) {
-      packFind();
-      packStep(400);
-    } else {
+    if (!firstReady()) return false;
+    if (W.shown) {
+      if (!warmList || warmList.length) warmStep(dt);
       if (W.beat === 0 && !packList.length) packFind();
       if (mine || !W.making) packStep(1.2);
       if (W.trimStep && !packList.length && !packJob) W.trimStep(1.5);
@@ -2726,6 +2723,36 @@ globalThis.W3 = (() => {
     gl.w3alpha = true;
     gl.blendFuncSeparate = (a, b) => bf(a, b, gl.ZERO, gl.ONE);
     gl.blendFunc = (a, b) => bf(a, b, gl.ZERO, gl.ONE);
+  }
+  // Lets the page live for a moment (the loading lantern, a key press) between two long steps of the start.
+  let breathed = 0;
+  async function breath() {
+    if (performance.now() - breathed < 40) return;
+    await new Promise((go) => {
+      const c = new MessageChannel();
+      c.port1.onmessage = go;
+      c.port2.postMessage(0);
+    });
+    breathed = performance.now();
+  }
+  // The first picture takes a second of work. It is got ready over several page frames: programs ordered from the card, models
+  // packed while it makes them, and drawn when they are there (or after a second and a half). True when it may be drawn.
+  const eve = { at: 0, packed: 0 };
+  function firstReady() {
+    if (W.shown || W.sync) return true;
+    const now = performance.now();
+    if (!eve.at) {
+      eve.at = now;
+      compileAll();
+      packFind();
+      return false;
+    }
+    if (eve.packed < 400 && (packJob || packList.length)) {
+      packStep(40);
+      eve.packed += performance.now() - now;
+      return false;
+    }
+    return now - eve.at > 1500 || W.renderer.info.programs.every((p) => p.isReady());
   }
   async function start() {
     const T = (W.T = await import(THREE_URL));
@@ -2784,10 +2811,15 @@ globalThis.W3 = (() => {
     // with them would mean a new compile and a frozen frame each time, so programs stay.
     T.Material.prototype.dispose = () => {};
     patchChunks(T);
+    await breath();
     buildLights();
     buildPost();
+    await breath();
     bakeLattice();
-    for (const m of W.modules) guard(m, 'init', W);
+    for (const m of W.modules) {
+      await breath();
+      guard(m, 'init', W);
+    }
     // three.js sets its own state up again after a lost context, and uploads textures and geometry anew. What was drawn
     // on the GPU is gone: the core draws its own again, a module does so in restore(W).
     el.addEventListener('webglcontextlost', (e) => {
