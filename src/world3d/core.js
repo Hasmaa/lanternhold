@@ -1135,8 +1135,7 @@ globalThis.W3 = (() => {
     sun.target.position.copy(c);
     sun.castShadow = true;
     // 8192 is over three texels to a pixel when the whole island shows. Half of it is still finer than a tablet's pixels.
-    const sm = Math.min(W.handheld ? 4096 : 8192, W.renderer.capabilities.maxTextureSize);
-    sun.shadow.mapSize.set(sm, Math.ceil((sm * SH.h) / SH.w / 8) * 8); // square texels
+    sizeSun();
     Object.assign(sun.shadow.camera, {
       left: -SH.w / 2,
       right: SH.w / 2,
@@ -1153,6 +1152,19 @@ globalThis.W3 = (() => {
     W.scene.add(hemi, sun, sun.target, rim, rim.target);
     W.leanShadow(sun.shadow);
     buildSky();
+  }
+  // On Fast a quarter of that: the map was eleven million pixels on a tablet, twenty times the scene it is for. True when it changed.
+  function sizeSun() {
+    const sm = Math.min(W.gfx.small ? 2048 : W.handheld ? 4096 : 8192, W.renderer.capabilities.maxTextureSize),
+      s = sun.shadow;
+    if (s.mapSize.x === sm) return false;
+    s.mapSize.set(sm, Math.ceil((sm * SH.h) / SH.w / 8) * 8); // square texels
+    if (s.map) {
+      s.map.depthTexture.dispose();
+      s.map.dispose();
+      s.map = null;
+    }
+    return true;
   }
   // three.js gives a shadow map a colour picture that nobody reads and 32 bits of depth. For a large map that is hundreds
   // of megabytes written each frame. This map has 16 bits of depth (0.02 units a step) and no colour.
@@ -2436,6 +2448,7 @@ globalThis.W3 = (() => {
     Object.assign(W.gfx, W.QUALITY[name] || W.QUALITY.best);
     if (!W.ready) return;
     fit();
+    if (sizeSun()) W.leanShadow(sun.shadow);
     setScale(W.handheld ? 0 : SCALES.length - 1); // the pace finds its size again, a tablet from below
     W.fresh = true;
   };
@@ -2594,7 +2607,19 @@ globalThis.W3 = (() => {
   function stepWith(G) {
     const R = G.renderer,
       own = { pre: R.preRender, draw: R.render, post: R.postRender };
-    let turn = 0;
+    let turn = 0,
+      skip = false,
+      eye = '';
+    // While the island takes more than one page frame, a tablet draws the interface over every other one and leaves its last picture
+    // standing in between: it is four million pixels and some 80 objects. Not while a finger is down or the view moves.
+    const stands = () => {
+      const v = W.view,
+        now = v ? [v.cx, v.cy, v.w].map(Math.round).join() : '',
+        still = now === eye;
+      eye = now;
+      skip = !skip && still && W.handheld && W.slices > 1 && W.shown && !W.sync && !G.input.activePointer.isDown;
+      return skip;
+    };
     const full = () => W.on && W.ready && !W.lost && W.shown && !W.sync && W.game && W.game.game === G && crowded();
     const late = (my) => {
       if (my !== turn || !G.isRunning) return; // the next page frame has begun
@@ -2603,7 +2628,7 @@ globalThis.W3 = (() => {
         return;
       }
       turn++;
-      held = false;
+      held = skip = false;
       W.drawn++;
       own.pre.call(R);
       G.scene.render(R);
@@ -2649,14 +2674,14 @@ globalThis.W3 = (() => {
         setTimeout(late, 1, turn);
       } else {
         W.drawn++;
-        own.pre.call(R);
+        if (!stands()) own.pre.call(R);
       }
     };
     R.render = (...a) => {
-      if (!held) own.draw.apply(R, a);
+      if (!held && !skip) own.draw.apply(R, a);
     };
     R.postRender = () => {
-      if (!held) own.post.call(R);
+      if (!held && !skip) own.post.call(R);
     };
   }
   // A world picture over several page frames. A fast screen asks for a new picture every 8 ms, less than the world takes to
