@@ -174,17 +174,25 @@ globalThis.UI3 = (() => {
   }
   // Loops to a solid. prof = [[offset, z], ...] from back to front: offset pushes the outline in or out. Steps marked
   // sharp (third value 1) keep a hard edge after them. col(x, y, z, front) gives [r, g, b], surf = [rough, metal, glow, snow].
+  // The corners are written into one block that every solid uses again: position, normal, colour, surface, 13 numbers each.
+  let ink = null;
   function solid(loops, prof, col, surf, sx = 1) {
-    const P = [],
-      N = [],
-      C = [],
-      S = [];
+    ink = ink || new Float32Array(13 * 30000);
+    let used = 0;
     const vtx = (p, n) => {
-      P.push(p[0], p[1], p[2]);
-      N.push(n[0], n[1], n[2]);
+      if (used + 13 > ink.length) {
+        const more = new Float32Array(ink.length * 2);
+        more.set(ink);
+        ink = more;
+      }
       const c = col(p[0], p[1], p[2], n[2]);
-      C.push(c[0], c[1], c[2]);
-      S.push(...surf);
+      for (let i = 0; i < 3; i++) {
+        ink[used + i] = p[i];
+        ink[used + 3 + i] = n[i];
+        ink[used + 6 + i] = c[i];
+      }
+      for (let i = 0; i < 4; i++) ink[used + 9 + i] = surf[i];
+      used += 13;
     };
     const tri = (a, b, c, na, nb, nc) => {
       const ux = b[0] - a[0],
@@ -265,11 +273,16 @@ globalThis.UI3 = (() => {
           tri(a, b, c, n, n, n);
         }
       }
-    return geo(P, N, C, S);
+    const part = (from, size) => {
+      const a = new Float32Array((used / 13) * size);
+      for (let v = from, to = 0; v < used; v += 13) for (let i = 0; i < size; i++) a[to++] = ink[v + i];
+      return a;
+    };
+    return geo(part(0, 3), part(3, 3), part(6, 3), part(9, 4));
   }
   function geo(P, N, C, S) {
     const g = new T.BufferGeometry(),
-      f = (a, n) => new T.Float32BufferAttribute(a, n);
+      f = (a, n) => (a instanceof Float32Array ? new T.BufferAttribute(a, n) : new T.Float32BufferAttribute(a, n));
     g.setAttribute('position', f(P, 3));
     g.setAttribute('normal', f(N, 3));
     g.setAttribute('color', f(C, 3));
