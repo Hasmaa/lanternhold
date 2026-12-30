@@ -56,6 +56,7 @@ function flatCanvas() {
 }
 
 function bootGame() {
+  Trouble.guard(Phaser.Game && Phaser.Game.prototype, 'step');
   computeLayout();
   PX = screenScale();
   Shell.fit();

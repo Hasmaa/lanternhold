@@ -91,16 +91,10 @@
 
   // ---------- Hearthrock ----------
   scene('hearthrock.arrive', 'arrive', { island: 'hearthrock' }, [
-    ['wren', "That was only the first wave. While it's quiet, Keeper, you should meet the others."],
-    [
-      'bram',
-      'Bram, cannons. I worked for Orrin the whole forty years. If you want to know how he did something, ask me.',
-    ],
-    [
-      'isolde',
-      'Isolde. I came to study the lantern. It burns far too little oil to melt that much snow, and nobody can tell me why.',
-    ],
-    ['cinder', "Cinder. I do fire. I'm from Cinderpeak, so I've seen what happens when the lantern goes out."],
+    // Short on purpose: it stops the player between the first two waves.
+    ['bram', 'Bram, cannons. I worked for Orrin the whole forty years.'],
+    ['isolde', 'Isolde. I study the lantern. It burns far too little oil to melt that much snow.'],
+    ['cinder', "Cinder, fire. I'm from Cinderpeak. I've seen what happens when a lantern goes out."],
   ]);
   aside('hearthrock.spring', 'season', { island: 'hearthrock', season: 1, mode: CAMPAIGN }, [
     ['isolde', "Deep snow on Monday, mud by Thursday. Snow doesn't melt that fast."],

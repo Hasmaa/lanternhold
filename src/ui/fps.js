@@ -1,5 +1,5 @@
 // The frame counter: how many new pictures reached the screen in the last half second, as pictures a second.
-// K or Settings, Screen turns it on and off; the choice is kept. Without the 3D world every page frame counts.
+// K or Settings, Graphics turns it on and off; the choice is kept. Without the 3D world every page frame counts.
 //   Fps.tick(now, drawn)   one page frame; returns the new number when it is time to write one, else null
 'use strict';
 

@@ -731,7 +731,9 @@ Object.assign(IsoGame.prototype, {
       if (!now && Shell.game === this) {
         const r = SagaLink.result(s),
           all = r.story || [],
-          tale = all.filter((t) => !/\.again#/.test(t.id)); // what was said before in other words stops nobody: it stands on the board
+          // After a defeat the player wants to go again, so nobody makes a speech: the first line stands on the board, and the
+          // codex keeps the scene. The same goes for what was said before in other words.
+          tale = all.filter((t) => s.won && !/\.again#/.test(t.id));
         said = TDSettings.get('storyScenes') === false ? null : all.find((t) => !tale.includes(t));
         // With something new to show, the stars come first and alone. Otherwise the board brings them, with nothing to wait for.
         if (s.won && this.endArgs.stars && (tale.length || EndUI.presents(r).length)) {

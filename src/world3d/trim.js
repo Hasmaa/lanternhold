@@ -17,6 +17,13 @@
       SUNS.push([Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)]);
     }
 
+  // The depth picture of a sort, up to 12 MB: kept for the next one, so that forty models do not leave half a gigabyte behind.
+  let idle = null;
+  const paper = (n) => {
+    const a = idle && idle.length >= n ? idle : new Float32Array(n);
+    idle = null; // two sorts at once never share it
+    return a.fill(-1e9, 0, n);
+  };
   // Sorts triangles. P: corner positions, I: index, m: the mesh's rotation and scale, three columns. o: { both: drawn from both
   // sides; soft: how far (world units) a shader may move a corner; at: [x, y, z] of the mesh; under: [{ P, I, m, at }] other
   // still things in front; ghost: hides nothing itself; most: pixels of the depth picture }.
@@ -60,7 +67,7 @@
     const k = Math.min(4, Math.sqrt((o.most || 3e6) / Math.max(1, (x1 - x0) * (y1 - y0)))),
       w = Math.ceil((x1 - x0) * k) + 5,
       h = Math.ceil((y1 - y0) * k) + 5,
-      D = new Float32Array(w * h).fill(-1e9);
+      D = paper(w * h);
     yield;
     let done = 0; // pixels looked at since the last rest: a few large triangles take as long as thousands of small ones
     // Calls fn(pixel, depth) for every pixel centre inside the triangle a, b, c (places in S) until fn returns true.
@@ -137,7 +144,8 @@
       known[q / 3] = seen ? 1 : 2;
       return seen;
     };
-    const lists = [[], [], [], []],
+    const kind = new Uint8Array(n), // of each triangle: 0 sun only, 1 both, 2 eye only, 3 neither
+      many = [0, 0, 0, 0],
       free = (p, z) => z >= D[p] - eps;
     for (let i = 0; i < n; i++) {
       if (i % 2000 === 0 || done > 50000) {
@@ -177,15 +185,17 @@
             break;
           }
       }
-      lists[sun ? (eye ? 1 : 0) : eye ? 2 : 3].push(ia, ib, ic);
+      many[(kind[i] = sun ? (eye ? 1 : 0) : eye ? 2 : 3)] += 3;
     }
+    if (!idle || idle.length < D.length) idle = D;
     const index = new I.constructor(I.length),
-      start = [];
-    let z = 0;
-    for (const l of lists) {
-      start.push(z);
-      index.set(l, z);
-      z += l.length;
+      start = [0, many[0], many[0] + many[1], many[0] + many[1] + many[2]],
+      to = start.slice();
+    for (let i = 0; i < n; i++) {
+      const q = kind[i];
+      index[to[q]++] = I[i * 3];
+      index[to[q]++] = I[i * 3 + 1];
+      index[to[q]++] = I[i * 3 + 2];
     }
     return { index, sun: [0, start[2]], eye: [start[1], start[3] - start[1]] };
   }

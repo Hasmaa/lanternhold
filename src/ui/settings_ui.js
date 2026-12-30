@@ -432,6 +432,12 @@ globalThis.SettingsUI = (() => {
         },
         'Adds a page for testing the game. Turning it off sets everything on that page back',
       ),
+      h(
+        'div.set',
+        null,
+        h('span.nm', null, 'Lanternhold', h('small', null, 'Version ' + GAME.version)),
+        btn('Credits', () => credits()),
+      ),
     ],
     dev: () => [
       toggle(
@@ -574,6 +580,37 @@ globalThis.SettingsUI = (() => {
               ),
               keysPage(),
             ),
+          ),
+        ),
+    });
+  }
+  const CREDITS = [
+    ['Models, drawing and sound effects', 'Made in code for this game'],
+    ['Recorded music', 'Made with Suno'],
+    ['three.js', 'The 3D world. MIT licence'],
+    ['Phaser', 'Input and interface. MIT licence'],
+    ['Fredoka', 'The font. SIL Open Font License 1.1'],
+  ];
+  function credits() {
+    return Shell.open('credits', {
+      title: 'Credits',
+      build: (el, s) =>
+        el.append(
+          h('div.veil', { onclick: () => s.close() }),
+          h(
+            'div.card.wood.small',
+            null,
+            h(
+              'header',
+              null,
+              h('h2', null, 'Credits'),
+              h(
+                'button.close',
+                { type: 'button', 'aria-label': 'Close', onclick: () => s.close(), cue: 'none' },
+                icon('x'),
+              ),
+            ),
+            CREDITS.map(([a, b]) => h('div.set', null, h('span.nm', null, a, h('small', null, b)))),
           ),
         ),
     });
@@ -722,7 +759,7 @@ globalThis.SettingsUI = (() => {
         ),
     });
   }
-  return { open, help, test, pause, KEYS };
+  return { open, help, test, pause, credits, KEYS };
 })();
 
 // Members the HUD, the lens and the tests know by name.
