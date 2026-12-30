@@ -1303,13 +1303,15 @@ Object.assign(IsoGame.prototype, {
     // On a phone on its side the panel of a tower fills the height: beside it, where there is room.
     const p = !UPRIGHT && LH < 600 && this.tp && this.tp.tower && this.uiRects.tower,
       [lo, hi] = !p ? [0, LW] : p.x > LW - p.x - p.w ? [0, p.x] : [p.x + p.w, LW];
+    let down = at;
     this.toasts.forEach((t, i) => {
       const r = t.w / 2 + 8,
         x = hi - lo < 2 * r ? LW / 2 : Phaser.Math.Clamp(LW / 2, lo + r, hi - r);
       if (t.x0 === undefined) t.x0 = t.gfx.x;
       t.gfx.setX(t.x0 + Math.round(x - LW / 2));
       const was = t.y;
-      t.y = at + i * 42;
+      t.y = down;
+      down += t.h + 8;
       const moved = i || (was !== undefined && was !== t.y);
       if (moved && this.tweens) this.tweens.killTweensOf([t.label, t.gfx]); // a notice still sliding in is moved on at once
       if (moved) {
@@ -1317,7 +1319,7 @@ Object.assign(IsoGame.prototype, {
         t.gfx.setAlpha(1);
       }
       t.gfx.setY(t.y - UIK.PAD);
-      UIK.snap(t.label, Math.round(x - LW / 2) + LW / 2, t.y + 17);
+      UIK.snap(t.label, Math.round(x - LW / 2) + LW / 2, t.y + t.h / 2);
     });
   },
 

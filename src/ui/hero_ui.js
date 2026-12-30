@@ -256,14 +256,9 @@ Object.assign(IsoGame.prototype, {
       w = 30,
       x = q.sx - w / 2,
       y = q.sy + 9;
-    g.fillStyle(0x17100a, 0.85).fillRoundedRect(x - 1.5, y - 1.5, w + 3, 7, 3);
-    g.fillStyle(h.hp < h.maxHp * 0.35 ? 0xf0603c : 0x8fdc5a, 1).fillRoundedRect(
-      x,
-      y,
-      Math.max(3, (w * h.hp) / h.maxHp),
-      4,
-      2,
-    );
+    // softBox (world3d_bridge.js), as for the foes: Phaser's own round corners cost megabytes a second.
+    softBox(g.fillStyle(0x17100a, 0.85), x - 1.5, y - 1.5, w + 3, 7, 3);
+    softBox(g.fillStyle(h.hp < h.maxHp * 0.35 ? 0xf0603c : 0x8fdc5a, 1), x, y, Math.max(3, (w * h.hp) / h.maxHp), 4, 2);
   },
 
   // ---------- the buttons ----------
@@ -425,7 +420,7 @@ Object.assign(IsoGame.prototype, {
     P.key = key;
     const top = -Math.PI / 2;
     P.arc.clear();
-    if (wait) P.arc.fillStyle(0x0c0704, 0.62).fillCircle(0, 0, P.R - 1);
+    if (wait) softDot(P.arc, 0x0c0704, 0.62, 0, 0, P.R - 1);
     // Phaser draws a circle as a hundred lines, again in every frame. So the still rings are in the picture behind, and this one
     // has as many lines as it needs.
     const ring = (r, share) => {

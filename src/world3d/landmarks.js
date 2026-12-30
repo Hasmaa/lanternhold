@@ -1539,13 +1539,15 @@
     [512, 512, 14, 30, 4],
     [545, 498, 9, 18, 5],
     [487, 528, 6, 8, 6],
+    [-196, 500, 9, 15, 7],
+    [-214, 510, 5, 7, 8],
     [240, 118, 7, 13, 9],
     [-470, 330, 12, 26, 10],
     [660, 330, 13, 30, 11],
     [-640, 120, 15, 32, 12],
     [120, 690, 11, 22, 13],
   ];
-  const ISLET = [372, 176],
+  const ISLET = [300, 128],
     MILL = [-232, 112],
     GROVE = [535, 104],
     RUIN = [392, 556],
@@ -1555,10 +1557,10 @@
       [-620, 610],
     ];
   const BOATS = [
-    { at: [-150, 612], a: 1.5, b: 2.3, sp: 0.024, ph: 0.4, s: 1.05 },
+    { at: [-350, 462], a: 1.5, b: 2.3, sp: 0.024, ph: 0.4, s: 1.05 },
     { at: [130, 70], a: 1.7, b: 0.8, sp: 0.024, ph: 2.6, s: 0.85 },
     { at: [-405, 118], a: 1.0, b: 1.9, sp: 0.028, ph: 4.4, s: 0.7 },
-    { at: [494, 246], a: 1.5, b: 1.1, sp: 0.026, ph: 1.2, s: 0.8 },
+    { at: [610, 372], a: 1.5, b: 1.1, sp: 0.026, ph: 1.2, s: 0.8 },
     { at: [700, 440], a: 2.2, b: 1.5, sp: 0.02, ph: 3, s: 1.1 },
     { at: [30, 640], a: 1.9, b: 0.9, sp: 0.022, ph: 5, s: 1 },
   ];
@@ -1567,12 +1569,12 @@
     [296, 604, 0.35, 1.5, 11, 0],
     [272, 620, 0.35, 1.3, 11, 0.05],
     [318, 622, 0.4, 1.1, 11, 0.09],
-    [-452, 392, -0.4, 0.7, 9, 0.3],
+    [-392, 366, -0.4, 0.7, 9, 0.3],
     [-90, 560, 0.5, 0.65, 13, 0.6],
     [452, 482, 2.8, 0.7, 10, 0.2],
     [292, 196, 3.3, 0.65, 12, 0.75],
   ];
-  const WHALE = [-120, 580, 0.55]; // dx, sy, heading
+  const WHALE = [-246, 566, 0.55]; // dx, sy, heading
   function seaModel(foam, leafy) {
     // leafy: a second group for foliage, which is painted in the season's leaf colours
     const g = new T.Group(),
@@ -2705,6 +2707,7 @@
     // Foam rings: the mill's belong to what stands in its place.
     const d = S.dummy;
     S.foamList.forEach(([x, z0, r], i) => {
+      if (i === S.homeRing) return; // see placeRing
       const near =
           mark &&
           (Math.hypot(x - S.millXZ[0], z0 - S.millXZ[1]) < 40 || Math.hypot(x - S.markAt[0], z0 - S.markAt[1]) < 104),
@@ -2717,6 +2720,18 @@
       S.foam.setMatrixAt(i, d.matrix);
     });
   }
+  // The ring of foam round the home village, which has a place of its own for every shape of window (village.js).
+  W3.placeRing = (x, z, r) => {
+    const d = S.dummy;
+    if (!S.foam || !d) return false;
+    d.position.set(x, W.SEA + 1.2, z);
+    d.rotation.set(0, 1, 0);
+    d.scale.set(r, 1, r);
+    d.updateMatrix();
+    S.foam.setMatrixAt(S.homeRing, d.matrix);
+    S.foam.instanceMatrix.needsUpdate = true;
+    return true;
+  };
   function placeButterflies(game) {
     const list = [];
     for (let k = 0; k < 2 && list.length < 9; k++)
@@ -2930,8 +2945,9 @@
           [440, 330, 40, 0.8],
           [392, 398, 66, 0.55],
           [300, 470, 30, 0.7],
-          [-450, 400, 48, 1.05],
-          [470, 250, 80, 0.7],
+          [-330, 420, 48, 1.05],
+          [-226, 478, 34, 0.55],
+          [-430, 330, 80, 0.7],
         ].map(([dx, sy, h, k], i) => [...sp(dx, sy), h, k, i]);
         S.shards = new T.InstancedMesh(S.marks.shard, mm, S.shardAt.length);
         delete S.marks.shard;
@@ -2958,7 +2974,7 @@
         S.whale.add(whaleSpray());
         W.scene.add(S.whale);
       }
-      W3.home && foam.push([...sp(...W3.home.HOME), 138]); // the home village
+      S.homeRing = foam.push([0, 0, 0.001]) - 1;
       foam.push([S.markAt[0], S.markAt[1], 1]);
       S.foamList = foam;
       S.foam = foamMesh(foam);

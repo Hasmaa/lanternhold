@@ -408,7 +408,8 @@ globalThis.Voyage = (() => {
       next: null, // { hp, gold } for the next fight
       offers: 0,
       tally: { kills: 0, waves: 0, fights: 0, ms: 0, earned: 0 },
-      news: null, // the last fight, for the page: { won, lives, kills, wave, prize }
+      stood: null, // what stood in the home village at the start
+      news: null, // the last fight, for the page: { won, lives, kills, wave, prize, village: [ids of what is new since the start] }
     };
   };
   // A choice that was saved, with everything it needs.
@@ -466,6 +467,7 @@ globalThis.Voyage = (() => {
     level = Math.max(1, Math.min(VOYAGE_LEVELS.length, Math.floor(level)));
     seed = (seed ?? Math.random() * 0xffffffff) >>> 0;
     state = blank(seed, level);
+    state.stood = Village.built();
     made = chart(seed, level);
     save();
     return state;
@@ -752,6 +754,10 @@ globalThis.Voyage = (() => {
         kills: num(stats.kills),
       });
     state.news.embers = res.embers;
+    if (g.saga.record) {
+      res.village = Village.news(Array.isArray(state.stood) ? state.stood : g.saga.villageBefore);
+      state.news.village = res.village.built.map((s) => s.id);
+    }
     save();
     return res;
   }

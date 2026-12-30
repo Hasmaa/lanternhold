@@ -1,15 +1,21 @@
-// World 3D: the home village on its own islet in the sea, in front of the island on the left. It shows what stands in
+// World 3D: the home village on its own islet in the sea. It shows what stands in
 // src/journey/village.js and is the same beside every island. Everything is ONE mesh and one draw: each corner carries the step it
 // belongs to, and the shader shows, hides or raises that step. The people are drawn by villagers.js (W3.home.folk).
-//   module 'village': at, HOME [dx, sy] (screen measure of landmarks.js), folk, raise(ids, now) lets things grow, show(ids, sites)
+//   module 'village': at, home [dx, sy, size] (screen measure of landmarks.js), folk, raise(ids, now) lets things grow, show(ids, sites)
 'use strict';
 
 (() => {
   let W, T, U, mesh, cx, cz, C;
-  const HOME = [-325, 512],
-    TOP = 9, // the ground above the sea
+  // Where it lies: [dx, sy, size]. It has to be seen on the title and in a run, on every screen, so it keeps clear of all buttons and
+  // cards: at the right behind the island, as far out as the window shows, or in an upright window in the sea above the island.
+  const spotOf = () => {
+    if (LH > LW) return [UPRIGHT ? 62 : 4, -12, 1];
+    const dx = Math.min(560, LW - 486, LW / 2 - 10);
+    return [dx, 225 + (dx - 435) * 0.24, 0.78];
+  };
+  const TOP = 9, // the ground above the sea
     TAU = Math.PI * 2,
-    N = 16, // room for steps in the shader; 0 is what always stands
+    N = 20, // room for steps in the shader; 0 is what always stands
     KIND = { SMOKE: 1, SAIL: 2, BOAT: 3, FIRE: 4, GRASS: 5, LEAF: 6, FLAG: 8, SITE: 9, CROP: 10, FRUIT: 11 };
   const step = (id) => 1 + Village.STEPS.findIndex((s) => s.id === id);
   const rnd = (i, k = 0) => W3.noise(i * 7.31 + 3.7, k * 3.17 + i * 1.93 + 11.1);
@@ -206,6 +212,8 @@
     pier: [36, 88, 0, 0],
     fishers: [58, 66, -0.25, 11],
     lamps: [0, 0, 0, 0],
+    charts: [5, 73, 0.1, 9],
+    light: [85, -6, -0.2, 8],
   };
   // The path from the pier over the square to the tower, and what branches off.
   const PATHS = [
@@ -263,6 +271,8 @@
     ['pier', 40, 104, 0.4, 'fish', 'ROD'],
     ['garden', -27, 74, 2.6, 'draw', 'BUCKET'],
     ['fishers', 45, 78, 0.5, 'gather', 'BASKET'],
+    ['charts', 15, 82, 0.5, 'look', ''],
+    ['light', 74, 5, 0.3, 'sweep', 'BROOM'],
     ['inn', 30, -40, 0.1, 'talk', ''],
     ['mill', -62, -18, 0.4, 'carry', 'SHEAF', [-30, 4]],
     ['orchard', -26, -50, 0.5, 'reap', 'SICKLE'],
@@ -481,7 +491,6 @@
       [-58, -58, 17],
       [30, -84, 17],
       [-14, -90, 14],
-      [82, 8, 13],
       [-66, 62, 14],
     ]) {
       k.part(0);
@@ -741,6 +750,52 @@
       smoke(0, 18, 0);
     });
     yield;
+    // A round room with a green dome, a telescope through it, and a chart on a table outside.
+    put('charts', () => {
+      k.part(0);
+      k.cyl(0, 0, 0, 8.2, 8, 1.2, 9, stone);
+      k.part(0.2);
+      k.cyl(0, 1.2, 0, 7, 6.8, 8, 9, plaster);
+      k.cyl(0, 8.6, 0, 7.6, 7.6, 0.9, 9, wood);
+      k.part(0.5);
+      k.ball(0, 9.2, 0, 6.9, 0x3f8f86, 0.85, 9, 6);
+      k.part(0.75);
+      k.box(-1.6, 1.2, 6.5, 3.6, 6.2, 0.9, dark);
+      window(3.4, 4, 5.9);
+      const n = 7,
+        ring = (t, r) =>
+          Array.from({ length: n }, (_, i) => {
+            const a = (-i * TAU) / n;
+            return [2 + t * 7.4 + Math.cos(a) * r * 0.7, 12.4 + t * 7.4 - Math.cos(a) * r * 0.7, 1.4 + Math.sin(a) * r];
+          });
+      k.skin([ring(0, 1.7), ring(0.72, 1.4)], 0xe8b84a);
+      k.skin([ring(0.72, 1.8), ring(1, 1.8)], 0x4a4f60);
+      k.part(0.9);
+      k.box(11, 0, 4.6, 6.4, 2.6, 4, wood);
+      k.box(11, 2.7, 4.6, 5.4, 0.3, 3.2, 0xf4e6bc);
+      k.box(10.2, 2.9, 4.4, 1.6, 0.2, 1.2, 0x5fa8b0);
+      k.box(12.2, 2.9, 5.1, 1, 0.2, 0.9, 0xc85a44);
+    });
+    put('light', () => {
+      k.part(0);
+      k.cyl(0, -TOP - 3, 0, 11, 8.6, TOP + 3.4, 8, 0x8a8290);
+      k.part(0.1);
+      k.cyl(0, 0.2, 0, 6.6, 6.2, 2.2, 10, stone);
+      for (let i = 0; i < 5; i++) {
+        k.part(0.15 + i * 0.1);
+        k.cyl(0, 2.4 + i * 5.2, 0, 5 - i * 0.42, 4.58 - i * 0.42, 5.2, 10, i % 2 ? 0xc84a38 : 0xf4ecdc);
+      }
+      k.part(0.7);
+      k.cyl(0, 28.4, 0, 4.6, 4.8, 1, 10, 0x4a4f60);
+      glow(2.6, () => k.cyl(0, 29.4, 0, 2, 2, 4.6, 8, 0xffd070));
+      for (let i = 0; i < 5; i++)
+        k.cyl(3 * Math.cos(i * 1.257), 29.4, 3 * Math.sin(i * 1.257), 0.3, 0.3, 4.6, 4, 0x4a4f60);
+      k.part(0.85);
+      k.cyl(0, 34, 0, 4.4, 0.4, 4, 10, 0xc84a38);
+      k.ball(0, 38.4, 0, 0.8, 0xe8b84a, 1, 6, 4);
+      k.box(0, 2.2, 4.8, 3, 5.4, 0.9, dark);
+      window(0, 14.6, 3.9);
+    });
     put('orchard', () => {
       let i = 0;
       for (const [x, z] of [
@@ -829,7 +884,28 @@
     tone = null,
     clock = 0,
     party = 0;
-  const place = (x, z) => [(cx + (x + z) * Math.SQRT1_2) / U, (cz + (z - x) * Math.SQRT1_2) / U];
+  let home = [0, 0, 1];
+  const place = (x, z) => {
+    const k = home[2] * Math.SQRT1_2;
+    return [(cx + (x + z) * k) / U, (cz + (z - x) * k) / U];
+  };
+  // Puts the islet where this window can see it, with the foam round it, the gap in the clouds and the sharp place of the lens.
+  function settle() {
+    const q = spotOf();
+    if (q.every((n, i) => n === home[i])) return;
+    const a = q[0] / 24,
+      b = (q[1] + W.SEA * 0.866 - OY) / 12;
+    cx = ((a + b) / 2) * U;
+    cz = ((b - a) / 2) * U;
+    if (!W3.placeRing?.(cx, cz, 138 * q[2]) && W3.placeRing) return; // the sea is not there yet
+    home = q;
+    mesh.position.set(cx, W.SEA + TOP * q[2], cz);
+    mesh.scale.setScalar(q[2]);
+    W.inFocus.value.set(cx, cz, 2.9 * U * q[2]);
+    W.homeClear?.set(q[0], 328 - q[1]);
+    folk = [];
+    M.refresh = true;
+  }
   const FACE = -Math.PI / 4;
 
   function people() {
@@ -849,7 +925,8 @@
         return Object.assign(p, {
           i: i++,
           n,
-          h: W.SEA + TOP + (id === 'pier' ? -1.4 : 0.6),
+          k: home[2],
+          h: W.SEA + (TOP + (id === 'pier' ? -1.4 : 0.6)) * home[2],
           a: [px, py],
           b: to ? place(...to) : null,
           face: FACE + a,
@@ -860,7 +937,9 @@
   }
 
   const M = {
-    HOME,
+    get home() {
+      return home;
+    },
     get folk() {
       return folk;
     },
@@ -869,7 +948,7 @@
     },
     // The middle of the islet on the 2D map plane, for a camera.
     get at() {
-      return { sx: OX + HOME[0], sy: HOME[1] };
+      return { sx: OX + home[0], sy: home[1], k: home[2] };
     },
     spot(id) {
       const s = SPOT[id];
@@ -905,11 +984,7 @@
       T = w.T;
       U = w.U;
       C = new T.Color();
-      const a = HOME[0] / 24,
-        b = (HOME[1] + W.SEA * 0.866 - OY) / 12;
-      cx = ((a + b) / 2) * U;
-      cz = ((b - a) / 2) * U;
-      W.inFocus.value = new T.Vector3(cx, cz, 2.9 * U);
+      W.inFocus.value = new T.Vector3(0, 0, 0);
       steps = Array.from({ length: N }, () => ({ g: 0, to: 0, wait: 0, site: 0 }));
       Object.assign(uni, {
         uStep: { value: steps.map(() => new T.Vector2()) },
@@ -935,7 +1010,6 @@
           frag: `diffuseColor.rgb = mix(diffuseColor.rgb * .8, diffuseColor.rgb * vec3(.42, .52, .62), smoothstep(${W.SEA + 5}., ${W.SEA}., vW3P.y)); diffuseColor.rgb *= .93 + .12 * w3noise(vW3P.xz * .35);`,
         }),
       );
-      mesh.position.set(cx, W.SEA + TOP, cz);
       mesh.rotation.y = Math.PI / 4;
       const depth = new T.MeshDepthMaterial();
       depth.onBeforeCompile = (sh) => {
@@ -965,6 +1039,7 @@
     frame(w, g, time, dt) {
       if (g !== W.game) return;
       if (!mesh) return;
+      settle();
       dt = Math.min(0.1, dt);
       clock += dt;
       party = Math.max(0, party - dt);
@@ -998,7 +1073,7 @@
       // light on the ground from lamps, fire and forge
       const l = (x, z, h, c, p, r) => {
         const [a, b] = place(x, z);
-        W.light(a * U, W.SEA + TOP + h, b * U, c, p, r);
+        W.light(a * U, W.SEA + (TOP + h) * home[2], b * U, c, p, r * home[2]);
       };
       l(5, 22, 6, 0xff9a40, 0.012 * (1 + 0.2 * Math.sin(clock * 9)), 60);
     },

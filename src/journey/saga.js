@@ -1461,7 +1461,8 @@
         if (h.xp) t.xp = h.xp;
         delete K.heirs[t.key];
       }
-      if (S.record) {
+      const aboard = Run.mode === 'voyage' && Voyage.spare(t.key) > 0; // from the hold: it was counted when it was built
+      if (S.record && !aboard) {
         P().counters.built++;
         award('build', { g });
       }
@@ -1479,6 +1480,7 @@
         K.built = Math.max(0, K.built - 1);
         if (--K.kinds[t.key] <= 0) delete K.kinds[t.key];
         if (t.free) K.firstPaid = false;
+        if (S.record && !t.cargo) P().counters.built = Math.max(0, P().counters.built - 1);
       } // an undo
       if (mod('inheritKills') && t.kills > (K.heirs[t.key] ? K.heirs[t.key].kills : 0))
         K.heirs[t.key] = { kills: t.kills, xp: t.xp || 0 };
@@ -1503,7 +1505,7 @@
       K[k] = num(K[k]) + 1;
       if (mod('freeRepair') && level === 1 && K.repaired === 1) refund(cost);
       if (S.record) {
-        P().village.repairs++;
+        if (level === 1) P().village.repairs++;
         award('repair', { g });
       }
       change();
@@ -1534,6 +1536,7 @@
     g.listen('td:waveStart', ({ wave, early, def }) => {
       S.waveKinds = {};
       see('weather', (def && def.weatherKey) || g.weather.kind || 'clear');
+      if (g.darkNow()) see('weather', 'night'); // surprises.js
       see('seasons', ['winter', 'spring', 'summer', 'autumn'][num(g.season)]);
       if (early > 0) {
         K.early++;

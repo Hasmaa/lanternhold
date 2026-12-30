@@ -724,6 +724,19 @@ globalThis.VoyageUI = (() => {
       ),
       s.news && s.news.embers > 0 && h('p.gain', null, icon('ember'), `+${s.news.embers} embers for the Almanac`),
       next && h('p.gain', null, icon('flag'), `Level ${s.level + 1} is open: ${VOYAGE_LEVELS[s.level].text}`),
+      s.news &&
+        s.news.village &&
+        h(
+          'div.gifts',
+          null,
+          VillageUI.gift(
+            { village: { built: s.news.village.map((id) => Village.byId[id]).filter(Boolean), next: Village.next() } },
+            async () => {
+              await U.leave();
+              VillageUI.open();
+            },
+          ),
+        ),
       h(
         'div.foot',
         null,

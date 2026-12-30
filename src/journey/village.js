@@ -65,11 +65,28 @@ globalThis.Village = (() => {
       need: 1,
       have: (p) => Object.keys(p.daily).length,
       left: () => 'Play a daily island',
+      after: 'hearthrock',
     },
     kills('inn', 'Inn', 1200),
+    {
+      id: 'charts',
+      name: 'Chart house',
+      need: 6, // stops behind the ship: the seventh is the last
+      have: (p) => (p.voyage.won ? 6 : p.voyage.step),
+      left: () => 'Reach the last stop of a voyage',
+      after: 'hearthrock',
+    },
     island('fishers', 'House of the fishers', 'saltmarsh', 'Saltmarsh'),
     island('kiln', 'Pottery', 'cinderpeak', 'Cinderpeak'),
     kills('mill', 'Windmill', 3000),
+    {
+      id: 'light',
+      name: 'Lighthouse',
+      need: 1,
+      have: (p) => p.voyage.won,
+      left: () => 'Win a voyage',
+      after: 'hearthrock',
+    },
     island('orchard', 'Orchard', 'thornwood', 'Thornwood'),
     island('tower', 'Bell tower', 'throne', 'The Hollow Throne'),
   ];
@@ -77,8 +94,9 @@ globalThis.Village = (() => {
   const P = () => globalThis.Profile?.get(),
     done = (s, p) => s.have(p) >= s.need,
     built = (p = P()) => (p && p.village ? STEPS.filter((s) => done(s, p)).map((s) => s.id) : []);
-  // Which island can be won now: the first that has not been.
-  const open = (s, p) => !s.isle || s === STEPS.filter((q) => q.isle).find((q) => !done(q, p));
+  // What can be done now: of the islands the first that has not been won; dailies and voyages open with the first win.
+  const open = (s, p) =>
+    (s.after ? won(p, s.after) : !s.isle) || s === STEPS.filter((q) => q.isle).find((q) => !done(q, p));
   const view = (s, p) => {
     const have = Math.min(s.need, Math.floor(s.have(p)));
     return { step: s, have, need: s.need, done: have >= s.need, left: s.left(s.need - have) };

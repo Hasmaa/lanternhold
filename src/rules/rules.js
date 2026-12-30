@@ -314,6 +314,7 @@ Object.assign(IsoGame.prototype, {
     if (e.markUntil > now) m *= e.markMul;
     const ps = e.poison;
     if (ps && ps.blight && ps.stacks) m *= 1 + ps.blight * Math.min(ps.stacks, FULL_POISON);
+    if (e.unlit) m *= SURPRISE.dark.mul; // a night wave, surprises.js
     if (M.midwinter) m *= 1 + (e.stunUntil > now || e.rootUntil > now ? M.midwinter : 0);
     return m * this.foeMul(e, type); // [foes-rules] banners, affixes, boss armour, twists
   },

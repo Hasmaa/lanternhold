@@ -215,7 +215,7 @@ Object.assign(IsoGame.prototype, {
       r = T.d / 2 + 6,
       w = T.wide,
       long = 2 * w + 2 * Math.PI * r;
-    g.fillStyle(0x140a05, 0.78).fillRoundedRect(-w / 2 - r, -r, w + 2 * r, 2 * r, r);
+    softBox(g.fillStyle(0x140a05, 0.78), -w / 2 - r, -r, w + 2 * r, 2 * r, r);
     // the way round, from the top middle: right, half circle, bottom, half circle, back
     const at = (s) => {
       const arc = Math.PI * r;
@@ -240,8 +240,8 @@ Object.assign(IsoGame.prototype, {
       const x = (i - (T.pips - 1) / 2) * 13,
         on = i < T.lit,
         y = T.inside ? 0 : r + 9;
-      g.fillStyle(0x140a05, 0.9).fillCircle(x, y, 6);
-      g.fillStyle(on ? 0xffd34d : 0x6a5038, 1).fillCircle(x, y, on ? 4.6 : 3.4);
+      softDot(g, 0x140a05, 0.9, x, y, 6);
+      softDot(g, on ? 0xffd34d : 0x6a5038, 1, x, y, on ? 4.6 : 3.4);
     }
   },
 

@@ -5,6 +5,7 @@
 
 Object.assign(IsoGame.prototype, {
   surpriseText(s) {
+    if (s.type === 'dark') return 'Unlit foes take half damage. Send Wren with the lantern.';
     return s.type === 'thief'
       ? `It steals ${SURPRISE.thief.gold(s.w)} gold and runs. Kill it and you get that back.`
       : 'It digs to a tower and takes it. Kill it on its way back.';
@@ -38,24 +39,49 @@ Object.assign(IsoGame.prototype, {
       );
     box.sendToBack?.(back);
     this.fitText(
-      put(UIK.text(this, X + 58, y + 6, `A ${UIK.foeName(s.type)} comes too`, 13, { bold: true, color: '#ffc08a' })),
+      put(
+        UIK.text(
+          this,
+          X + 58,
+          y + 6,
+          s.type === 'dark' ? 'This wave comes at night' : `A ${UIK.foeName(s.type)} comes too`,
+          13,
+          { bold: true, color: '#ffc08a' },
+        ),
+      ),
       W - 76,
     );
-    this.foeFace(box, s.type, X + 33, y + H / 2, 38);
+    if (s.type === 'dark')
+      put(this.add.image(X + 33, y + H / 2, UIK.medal(this, 'dawn', 34, 0x2c3a78)).setScale(1 / (PX * 1.5)));
+    else this.foeFace(box, s.type, X + 33, y + H / 2, 38);
     const z = put(
       this.add
         .zone(X + 8, y, W - 16, H)
         .setOrigin(0)
         .setInteractive(),
     );
-    z.on('pointerover', () => this.showHint(this.foeHint({ type: s.type }), X, y, H, true));
+    z.on('pointerover', () =>
+      s.type === 'dark'
+        ? this.showHint(
+            'A night wave\nThe keep, Fire towers, Beacons and Wren give light. Foes outside it take half damage. Dawnlight and burning show them too.',
+            X,
+            y,
+            H,
+            true,
+          )
+        : this.showHint(this.foeHint({ type: s.type }), X, y, H, true),
+    );
     z.on('pointerout', () => this.showHint(null));
     return H + 8;
   },
 
   initSurpriseUi() {
-    const name = (t) => (t.fused ? t.fused.name : t.def.name),
+    const name = (t) => (t.fused ? t.fused.name : t.def.name + ' tower'),
       say = (text, ms = 2600) => this.showMsg(text, ms);
+    this.listen('td:waveStart', () => {
+      if (!this.darkNow()) return;
+      say('It is night. Foes outside the light take half damage. Send Wren where light is missing', 3400);
+    });
     this.listen('td:steal', ({ gold }) =>
       say(
         gold > 0

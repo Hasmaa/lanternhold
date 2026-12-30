@@ -666,6 +666,11 @@
         'So hot that the air shimmers. The archers have asked for a roof.',
         'Fire burns hotter, but the foes walk faster. Slow them down early.',
       ),
+      night: page(
+        'Night wave',
+        'In some runs one wave comes at night, and the forecast card says so. A foe outside the light takes half damage.',
+        'The keep, Fire towers and Beacons give light, and Wren carries a lantern. Send Wren to the towers that have no light. Dawnlight shows every foe.',
+      ),
     },
 
     road: {

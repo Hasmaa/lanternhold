@@ -24,8 +24,9 @@
       s2: 11,
       arrow: 12,
       sword: 13,
+      lamp: 14,
     },
-    N = 14,
+    N = 15,
     clamp01 = (v) => Math.min(1, Math.max(0, v)),
     lerp = (a, b, k) => a + (b - a) * k,
     ss = (a, b, v) => {
@@ -265,6 +266,15 @@
     rod([0, -1.2, 0], [0, 1.4, 0], 0.45, 0.45, leather, 6);
     ball(0.7, gold, 0, -1.4, 0, 1, 8);
 
+    // the lantern for a night wave, on Wren's back over the shoulder
+    part = J.lamp;
+    const lampGold = M(0xf0bc48, 0.3, 0.7, 0.12);
+    rod([0, 0, 0], [0, 9, 0], 0.3, 0.3, wood, 5);
+    rod([0, 9, 0], [0, 9, -3.4], 0.28, 0.28, wood, 5);
+    ball(1.7, M(0xffd070, 0.4, 0, 3), 0, 6, -3.4, [1, 1.15, 1], 8);
+    add(new T.ConeGeometry(2, 1.4, 6), lampGold, 0, 8.3, -3.4);
+    add(new T.CylinderGeometry(1.5, 1.7, 0.7, 6), lampGold, 0, 3.9, -3.4);
+
     const ids = [];
     const geo = W.merge(g, {
       flat: false,
@@ -304,6 +314,7 @@
       busy = shot < 1400 && !h.moving;
     if (still) dt = 0;
     S.walk = damp(S.walk, h.moving ? 1 : 0, 14, dt);
+    S.lamp = damp(S.lamp || 0, W.night === 1 ? 1 : 0, 6, dt);
     S.fight = damp(S.fight, h.foe ? 1 : 0, 12, dt);
     const level = game.over && game.won ? 1 : now - (h.levelAt ?? -1e9) < 1300 ? 1 : 0;
     S.cheer = damp(S.cheer, level && !h.moving ? 1 : 0, 9, dt);
@@ -348,6 +359,7 @@
       twist,
       -lean - 0.42 * w - 0.05 * Math.sin(p * 2) * w - 0.04 * Math.sin(time * 1.7) - 0.05,
     );
+    seat(J.lamp, back.x - 0.8, back.y - 1, back.z - 1.4, 0, twist, -lean, S.lamp);
     const spread = 1.55 + 0.35 * F;
     seat(J.legL, -0.2 + F * 1.2, hipY - 0.4, -spread, 0, 0, sw * 0.85 * w + 0.25 * F);
     seat(J.legR, -0.2 - F * 1.2, hipY - 0.4, spread, 0, 0, -sw * 0.85 * w - 0.25 * F);

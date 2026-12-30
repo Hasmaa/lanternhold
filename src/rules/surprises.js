@@ -5,6 +5,9 @@
 //            Nothing can hit it before it has the tower. While it lifts, Wren beside it or a spell on it makes it run without.
 //            When it falls, the tower stands in its place again. When it gets away, the player has all the gold back that
 //            went into the tower.
+//   dark     no guest: the whole wave comes at night. A foe outside the light (e.unlit) takes half damage. The keep, Fire towers,
+//            Beacons and Wren's lantern give light; Dawnlight and burning show a foe too. So it matters where Wren stands.
+//   darkNow()        whether it is night        darkLights()   [{ x, y, r, kind }] in tiles, what gives light now
 //   surpriseFor(w)   { w, type, lane } for wave w, or null. The same for the same seed; nothing here takes from this.rng.
 //   e.back           this foe walks from the keep to the gate (stepEnemies, paceOf). At the gate it is gone and costs no lives.
 //   e.sneak          a thief on its way in. It counts as e.under too, so nothing can reach it.
@@ -15,13 +18,20 @@
 
 globalThis.SURPRISE = {
   thief: { gold: (w) => 5 * Math.round((30 + 9 * w) / 5), sneak: 1.35, stop: 1.3, grab: 900, run: 1.8 },
+  // mul: what a foe in the dark takes; the rest: how far each light reaches, in tiles (a Beacon as far as it helps towers)
+  dark: { mul: 0.5, keep: 3.4, fire: 2.5, wren: 2.8, look: 100 },
   // from: the first share of the road where it takes no tower; reach: how far from the road; dig: its pace below ground;
   // lift: how long the player has to stop it; near: how close to it Wren must stand; gait: its pace with a tower
   hauler: { from: 0.35, reach: 2.2, dig: 1.5, lift: 2600, near: 1.5, gait: 1.2, flee: 1.3, home: 650 },
 };
 
+// Waves of the campaign that are hard enough by themselves: what would cost a keeper too much there stays away.
+const APART = { throne: { thief: [4], hauler: [10], dark: [9] }, thornwood: { thief: [8] } };
+
 Object.assign(IsoGame.prototype, {
   initSurprises() {
+    this.wasDark = false;
+    this.darkLook = 0;
     this.surprises = []; // the plans, one for every twelve waves
     this.listen('td:spawn', ({ e }) => {
       if (e && e.type === 'hauler') {
@@ -65,28 +75,28 @@ Object.assign(IsoGame.prototype, {
     const rnd = makeRng(((this.mapSeed || 1) * 977 + b * 7919 + 31) >>> 0),
       roads = (this.path.lanes || [0]).length,
       out = [];
-    const pick = (list) => {
+    const apart = (Waves.mode === 'campaign' && APART[Waves.island]) || {};
+    const add = (type, list) => {
       const bag = [];
       for (const k of list) {
         const w = 12 * b + k;
         if (w > TOTAL_WAVES || w % 6 === 0 || highTide(w) || erupts(w) || darkens(w)) continue;
+        if (apart[type] && apart[type].includes(w)) continue;
         for (let i = dareWave(w) || waveAt(w).champion ? 1 : 2; i > 0; i--) bag.push(w);
       }
-      return bag[Math.floor(rnd() * bag.length)] || 0;
-    };
-    const how = rnd(),
-      early = how < 0.75 ? pick([3, 4, 5]) : 0,
-      late = how >= 0.25 ? pick([7, 8, 9, 10, 11]) : 0;
-    const add = (w, type) => {
+      const w = bag[Math.floor(rnd() * bag.length)];
       if (w) out.push({ w, type, lane: Math.floor(rnd() * roads) });
     };
-    add(early, 'thief'); // a hauler would hurt too much while there are only a few towers
-    add(late, early || rnd() < 0.5 ? 'hauler' : 'thief');
+    const how = rnd(),
+      late = rnd();
+    if (how < 0.75) add('thief', [3, 4, 5]); // a hauler would hurt too much while there are only a few towers
+    if (how >= 0.25 || !out.length)
+      add(late < 0.5 ? 'hauler' : late < 0.8 || out.length ? 'dark' : 'thief', [7, 8, 9, 10, 11]);
     return out;
   },
   withSurprise(w, queue) {
     const s = this.surpriseFor(w);
-    if (!s) return queue;
+    if (!s || s.type === 'dark') return queue;
     const last = queue.length ? queue[queue.length - 1].at : 0;
     queue.push({ at: last * (s.type === 'thief' ? 0.1 : 0.3) + 1200, type: s.type, lane: s.lane });
     return queue.sort((a, b) => a.at - b.at);
@@ -95,12 +105,49 @@ Object.assign(IsoGame.prototype, {
   // ---------- every frame, after the foes have moved ----------
   stepSurprises(delta) {
     const list = this.enemies;
+    this.stepDark();
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.hp <= 0 || e.leaked || e.travel < 0) continue;
       if (e.type === 'thief') this.stepThief(e, delta);
       else if (e.type === 'hauler') this.stepHauler(e);
     }
+  },
+  darkNow() {
+    if (!this.waveActive || this.over) return false;
+    const s = this.surpriseFor(this.wave);
+    return !!s && s.type === 'dark';
+  },
+  darkLights() {
+    const S = SURPRISE.dark,
+      out = [],
+      p = { x: 0, y: 0 };
+    const seen = new Set();
+    for (let i = 0; i < (this.path.lanes || [0]).length; i++) {
+      this.posInto(this.laneOf({ lane: i }).total, p, i);
+      const at = p.x.toFixed(1) + ',' + p.y.toFixed(1);
+      if (!seen.has(at)) out.push({ x: p.x, y: p.y, r: S.keep, kind: 'keep' }); // roads that end at one door share its light
+      seen.add(at);
+    }
+    for (const t of this.towers) {
+      if (t.carried || t.flooded || t.silencedUntil > this.gameTime) continue; // a silenced tower is dark
+      if (t.key === 'beacon') out.push({ x: t.x, y: t.y, r: Math.max(S.fire, t.eff.range), kind: 'beacon' });
+      else if (this.elemOf(t, 'fire')) out.push({ x: t.x, y: t.y, r: S.fire, kind: 'fire' });
+    }
+    if (this.heroUp()) out.push({ x: this.hero.x, y: this.hero.y, r: S.wren, kind: 'wren' });
+    return out;
+  },
+  stepDark() {
+    const now = this.gameTime,
+      dark = this.darkNow();
+    if (!dark && !this.wasDark) return;
+    if (dark && now < this.darkLook) return; // ten times a second is enough
+    this.darkLook = now + SURPRISE.dark.look;
+    this.wasDark = dark;
+    const lights = dark && !(this.revealUntil > now) ? this.darkLights() : null; // Dawnlight shows everything
+    for (const e of this.enemies)
+      e.unlit =
+        !!lights && !e.burn && !lights.some((l) => (l.x - e.x) * (l.x - e.x) + (l.y - e.y) * (l.y - e.y) <= l.r * l.r);
   },
   stepThief(e, delta) {
     const S = SURPRISE.thief;

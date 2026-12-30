@@ -1266,15 +1266,16 @@ Object.assign(IsoGame.prototype, {
       Sfx.ui('deny');
       this.voice();
     } // a soft no, once, however the press came
-    const label = UIK.text(this, LW / 2, 0, text, 14, {
-      bold: true,
-      color: error ? '#ffe3d8' : UI.ink,
-      origin: 0.5,
-      depth: 731,
-    });
+    const look = { bold: true, color: error ? '#ffe3d8' : UI.ink, origin: 0.5, depth: 731 };
+    let label = UIK.text(this, LW / 2, 0, text, 14, look);
+    if (Number(label.width) > LW - 52) {
+      label.destroy(); // an upright phone: on two lines
+      label = UIK.text(this, LW / 2, 0, text, 14, { ...look, wrap: LW - 64, align: 'center' });
+    }
+    const h = Math.max(34, Math.ceil((Number(label.height) || 0) + 16));
     const w = Math.max(144, Math.ceil(((Number(label.width) || 0) + 36) / 16) * 16);
-    const gfx = UIK.panel(this, LW / 2 - w / 2, 0, w, 34, error ? 'error' : 'panel', 730, 17);
-    const t = { msg: text, label, gfx, error, w, y: 0 };
+    const gfx = UIK.panel(this, LW / 2 - w / 2, 0, w, h, error ? 'error' : 'panel', 730, 17);
+    const t = { msg: text, label, gfx, error, w, h, y: 0 };
     this.toasts.unshift(t);
     while (this.toasts.length > 2) this.dismissToast(this.toasts[this.toasts.length - 1]);
     this.layoutToasts();

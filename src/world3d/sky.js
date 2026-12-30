@@ -413,14 +413,15 @@
         uThick: { value: 0 },
         uClear: {
           value: [
-            [372, 165],
+            [300, 117],
             [-232, 104],
             [535, 96],
             [392, 545],
-            [-325, 512],
+            [0, 9999], // the home village: set by village.js
           ].map(([x, y]) => new T.Vector2(x, 328 - y)),
         },
       }); // lighthouse, windmill, wooded islet, drowned gate, home village (see landmarks.js)
+      W.homeClear = u.uClear.value[4];
       buildClouds();
       buildMist();
       const V = [];

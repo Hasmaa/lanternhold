@@ -21,10 +21,10 @@ globalThis.VillageUI = (() => {
       goal = () => {
         // The middle of what the list leaves free: beside it, or above it in a tall window.
         const tall = LH > LW,
+          { sx, sy, k } = W3.home.at,
           z = tall ? Math.min(LW / 216, (LH * 0.5) / 130) : Math.min((LW - 400) / 216, LH / 170),
-          w = LW / Math.min(3.4, z),
-          { sx, sy } = W3.home.at;
-        return tall ? { cx: sx, cy: sy + 0.2 * LH * (w / LW), w } : { cx: sx + 200 * (w / LW), cy: sy - 4, w };
+          w = (LW * k) / Math.min(3.4, z);
+        return tall ? { cx: sx, cy: sy + 0.2 * LH * (w / LW), w } : { cx: sx + 200 * (w / LW), cy: sy - 4 * k, w };
       };
     let k = 0,
       to = 1,

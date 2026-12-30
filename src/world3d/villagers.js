@@ -1075,7 +1075,7 @@
     stale = false; // the grid no longer fits the island
   const PEOPLE = 7,
     FEW = 3,
-    GUESTS = 14; // of the home village
+    GUESTS = 16; // of the home village
   function muster() {
     crew.length = 0;
     LOOKS.forEach((look, i) => {
@@ -1380,7 +1380,7 @@
       const n = (p.n * 3 + 1) % LOOKS.length;
       p.look = LOOKS[n];
       p.kid = !!p.look.kid;
-      p.size = (p.kid ? 0.72 : 1) * TALL * 0.62;
+      p.size = (p.kid ? 0.72 : 1) * TALL * 0.62 * p.k;
       p.st = 'act';
       p.show = 1;
       p.taps = 0;
