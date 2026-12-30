@@ -1,4 +1,4 @@
-// Recorded music. Where a recorded song exists for the moment (the title, a winter calm, a winter battle), it plays in
+// Recorded music. Where a recorded song exists for the moment (the title, the calm and the battles of winter, spring and summer), it plays in
 // place of the band that music.js plays live; everywhere else, or when a file is missing, the band plays as before.
 // music.js calls tick() from its timer. The band keeps its place in the score while it is silent, so it can come back at
 // any bar, and the short fanfares still sound over a recording, in the recording's key.
@@ -12,17 +12,57 @@
   const DIR = 'src/audio/tracks/';
   const LEVEL = 0.44; // set so that a recording is as loud as the band it replaces
   // in, out: seconds. A battle comes in quickly; the calm after it takes its time.
+  // up: the battles open softly, so they play a little louder than the calm.
   const SONGS = {
     title: { file: 'title.mp3', in: 0.6, out: 1.8 },
     calm: { file: 'winter-calm.mp3', loop: [14.66, 119.796], in: 3, out: 1.6, mode: 'major', next: 'battle' },
-    battle: { file: 'winter-battle.mp3', loop: [40.22, 126.205], in: 1.2, out: 3, mode: 'minor', next: 'calm' },
+    battle: {
+      file: 'winter-battle.mp3',
+      loop: [40.22, 126.205],
+      in: 1.2,
+      out: 3,
+      mode: 'minor',
+      up: 1.25,
+      next: 'calm',
+    },
+    spring: {
+      file: 'spring-calm.mp3',
+      loop: [13.38, 115.606],
+      in: 3,
+      out: 1.6,
+      tonic: 67,
+      mode: 'major',
+      next: 'springBattle',
+    },
+    springBattle: {
+      file: 'spring-battle.mp3',
+      loop: [46.28, 128.686],
+      in: 1.2,
+      out: 3,
+      tonic: 67,
+      mode: 'minor',
+      up: 1.25,
+      next: 'spring',
+    },
+    summer: { file: 'summer-calm.mp3', loop: [8.22, 85.018], in: 3, out: 1.6, mode: 'major', next: 'summerBattle' },
+    summerBattle: {
+      file: 'summer-battle.mp3',
+      loop: [24.58, 124.37],
+      in: 1.2,
+      out: 3,
+      mode: 'minor',
+      up: 1.25,
+      next: 'summer',
+    },
   };
+  // The calm and the battle of each season that has them: winter 0, spring 1, summer 2.
+  const SEASONS = { 0: ['calm', 'battle'], 1: ['spring', 'springBattle'], 2: ['summer', 'summerBattle'] };
   // Pure: which recording fits this song of the band and this phase of the game, or null for the band itself.
   function choose(key, phase) {
     if (!key || key.boss) return null;
     if (key.scene) return key.id === 'title' ? 'title' : null;
-    if (key.season !== 0) return null;
-    return phase === 'build' ? 'calm' : phase === 'wave' ? 'battle' : null;
+    const pair = SEASONS[key.season];
+    return (pair && pair[['build', 'wave'].indexOf(phase)]) || null;
   }
 
   const Recordings = {
@@ -76,7 +116,7 @@
       src.connect(g);
       g.connect(this.eng.tapeBus);
       g.gain.setValueAtTime(0, now);
-      g.gain.linearRampToValueAtTime(LEVEL, now + (from || name !== 'title' ? S.in : 0.05));
+      g.gain.linearRampToValueAtTime(LEVEL * (S.up || 1), now + (from || name !== 'title' ? S.in : 0.05));
       src.start(now, from);
       this.voices.push({ name, src, g, from, t0: now, end: Infinity });
     },
@@ -119,16 +159,20 @@
         if (got) {
           this.start(got, now);
           if (SONGS[got].mode && !this.keys[got])
-            this.keys[got] = Object.assign({}, key, { id: 'rec-' + got, tonic: 62, mode: SONGS[got].mode });
+            this.keys[got] = Object.assign({}, key, {
+              id: 'rec-' + got,
+              tonic: SONGS[got].tonic || 62,
+              mode: SONGS[got].mode,
+            });
         }
         const was = this.now;
         this.now = got;
         // the band leaves as the recording comes in, and the other way round
         if (!was !== !got) e.band(got ? 0 : 1, now, got ? 0.5 : 0.8);
       }
-      // through a boss or a victory the winter songs wait where they stopped
-      const winter = key && !key.scene && key.season === 0 && M.phase !== 'off';
-      this.drop(winter ? ['calm', 'battle'] : [want, this.now]);
+      // through a boss or a victory the songs of the season wait where they stopped
+      const pair = key && !key.scene && M.phase !== 'off' && SEASONS[key.season];
+      this.drop(pair || [want, this.now]);
     },
   };
   G.Recordings = Recordings;
