@@ -40,6 +40,18 @@ globalThis.TitleUI = (() => {
     if (U.scene) ChartUI.open(o);
     Shell.mist(0, 800);
   };
+  // A sea chart is closed again: the letters and the menu come back.
+  U.back = () => {
+    const t = U.scene;
+    if (!t) return;
+    if (t.stale) {
+      t.stale = false;
+      t.resized();
+    }
+    if (UI3.cells.title) UI3.cells.title.built = null;
+    t.revealed = false;
+    t.reveal(350);
+  };
   U.refresh = () => {
     const s = Shell.stack.find((q) => q.name === 'title');
     if (s) s.redraw();
@@ -61,6 +73,7 @@ globalThis.TitleUI = (() => {
           nd = after ? after.difficulty : SagaLink.lastDifficulty(),
           day = SagaLink.daily(),
           end = SagaLink.endless(),
+          voy = SagaLink.voyage(),
           stars = SagaLink.totalStars(),
           dif = (id) => (SagaLink.difficulties('hearthrock').find((d) => d.id === id) || {}).name || '';
         const main = saved
@@ -120,6 +133,16 @@ globalThis.TitleUI = (() => {
                 !day.open,
                 () => U.chart({ mode: 'daily' }),
                 day.open && !day.record && 'New',
+              ),
+              mode(
+                'Voyage',
+                'flag',
+                !voy.open
+                  ? 'After Hearthrock'
+                  : VoyageUI.say() || (voy.won ? `Level ${voy.won} won` : 'Seven stops, one boss'),
+                !voy.open,
+                () => VoyageUI.enter(),
+                voy.open && !voy.level && !Voyage.busy && 'New',
               ),
             ),
             h(

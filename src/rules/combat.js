@@ -199,6 +199,11 @@ Object.assign(IsoGame.prototype, {
     }
   },
 
+  // How far the run is, for everything that grows with the waves: the wave, or in a voyage the wave plus those of the stops before.
+  depth() {
+    return Math.max(1, this.wave) + (Waves.leg ? Waves.leg.from : 0);
+  },
+
   // What calling the next wave right now would pay, in gold: all of it at first, then less and less until it is gone.
   // With foes still on the road it pays more (ECONOMY.call), and on top what those foes are worth, as far as they are unhurt.
   earlyBonus() {
@@ -209,13 +214,14 @@ Object.assign(IsoGame.prototype, {
         if (e.hp > 0 && !e.leaked) left += (e.reward ?? e.def.reward) * Math.min(1, e.hp / e.maxHp) * ECONOMY.call.left;
       const E = ECONOMY.early;
       return (
-        5 * Math.round((((E.base + E.perWave * (this.wave + 1)) * ECONOMY.call.times + left) * this.foeMods.early) / 5)
+        5 *
+        Math.round((((E.base + E.perWave * (this.depth() + 1)) * ECONOMY.call.times + left) * this.foeMods.early) / 5)
       ); // in steps, so the button stays readable
     }
     if (this.waveActive || this.wave < 1 || this.lastClearAt === undefined) return 0;
     const E = ECONOMY.early,
       u = (this.gameTime - this.lastClearAt - E.fullMs) / E.fadeMs;
-    return Math.round((E.base + E.perWave * (this.wave + 1)) * Math.min(1, Math.max(0, 1 - u)) * this.foeMods.early);
+    return Math.round((E.base + E.perWave * (this.depth() + 1)) * Math.min(1, Math.max(0, 1 - u)) * this.foeMods.early);
   },
 
   refreshEff(t) {
@@ -586,7 +592,7 @@ Object.assign(IsoGame.prototype, {
       stars = won ? (kept >= 0.75 ? 3 : kept >= 0.4 ? 2 : 1) : 0;
     const ms = Math.round(this.gameTime);
     const best = loadBest();
-    const isBest = won && (!best || stars > best.stars || (stars === best.stars && ms < best.ms));
+    const isBest = won && !Waves.leg && (!best || stars > best.stars || (stars === best.stars && ms < best.ms));
     if (isBest) saveBest({ stars, ms, lives: this.lives });
     let mvp = null;
     for (const t of this.towers)
@@ -826,7 +832,7 @@ Object.assign(IsoGame.prototype, {
     const final = this.wave >= TOTAL_WAVES;
     this.waveActive = final; // the last wave stays active through its closing beat; endGame ends it
     const C = ECONOMY.clear,
-      bonus = C.base + C.perWave * this.wave + this.ruinPower('mill');
+      bonus = C.base + C.perWave * this.depth() + this.ruinPower('mill');
     this.lastClearAt = this.gameTime;
     const flawless = !this.leaksThisWave && this.killsThisWave > 0;
     this.flawlessStreak = flawless ? (this.flawlessStreak || 0) + 1 : 0;

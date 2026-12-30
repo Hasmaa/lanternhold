@@ -369,17 +369,17 @@ Object.assign(IsoGame.prototype, {
     const heard = this.events.emit('td:reaction', { e, kind, x: e.x, y: e.y, sx: p.sx, sy: p.sy, elem: type, src });
     if (!heard) this.reactionTell(e, kind, p);
     if (this.mods.reactBurst && e.hp > 0) {
-      const more = GIFT.react.base + GIFT.react.wave * Math.max(1, this.wave);
+      const more = GIFT.react.base + GIFT.react.wave * this.depth();
       this.asGift('alchemistsHour', () => this.damageEnemy(e, more, type, { src, reactionHit: true }));
     }
     if (kind === 'wildfire') this.wildfire(e, src);
     else if (kind === 'photosynth') {
       this.rootEnemy(e, REACTIONS.photosynth.rootMs, src);
-      this.damageEnemy(e, 14 + 4 * Math.max(1, this.wave), 'nature', { src, reactionHit: true });
+      this.damageEnemy(e, 14 + 4 * this.depth(), 'nature', { src, reactionHit: true });
     } else if (kind === 'prism') this.prism(e, src);
     if (kind === 'overload') {
       const R = REACTIONS.overload.radius,
-        dmg = 20 + 4 * Math.max(1, this.wave);
+        dmg = 20 + 4 * this.depth();
       for (let i = 0; i < this.enemies.length; i++) {
         const o = this.enemies[i];
         if (!this.canHit(null, o)) continue;
@@ -395,7 +395,7 @@ Object.assign(IsoGame.prototype, {
     // ps.own: Everburning makes it last for hours, but only what a dose holds goes off.
     const left = ps.stacks * ps.dps * Math.max(0.5, (ps.own - this.gameTime) / 1000) * 1.5,
       R = REACTIONS.wildfire.radius;
-    const burn = 4 + Math.max(1, this.wave);
+    const burn = 4 + this.depth();
     ps.stacks = 0;
     this.applyBurn(e, burn, 2000, false, src);
     if (e.hp > 0) this.damageEnemy(e, left, 'fire', { src, reactionHit: true });
@@ -409,7 +409,7 @@ Object.assign(IsoGame.prototype, {
   // Prism: the ray splits to the three nearest foes in reach.
   prism(e, src) {
     const spec = REACTIONS.prism,
-      dmg = 12 + 3 * Math.max(1, this.wave),
+      dmg = 12 + 3 * this.depth(),
       a = proj(e.x, e.y);
     let n = 0;
     for (let i = 0; i < this.enemies.length && n < spec.targets; i++) {

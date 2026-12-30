@@ -4,6 +4,8 @@
 // too, over the world or over the chart (W3.overlay), so every change of place is one motion.
 //   Chart3D.open({ islands: [{ id, open, lit }], sel, at, inset: { right, bottom } })   inset: page px that a card covers
 //   Chart3D.select(i)  sail(i) -> Promise  reveal(i)  dive(i) -> Promise  close()  screen(i) -> { x, y, r } page px
+//   Chart3D.open({ route: { seed, stops, links: [[a, b]], open: [ids], path: [ids] }, sel, at, inset })   the chart of a voyage instead (route3d.js):
+//             i is then the number of a stop, and at -1 the harbour. Chart3D.way({ open, path }) after the ship has moved on
 //   Chart3D.mist(k, ms) -> Promise   0 clear, 1 closed. The page draws labels and the card (src/ui/chart_ui.js).
 'use strict';
 
@@ -58,7 +60,10 @@ globalThis.Chart3D = (() => {
     last = 0,
     pos = WIDE,
     st = null,
-    warmed = false;
+    warmed = false,
+    way = null, // the islands of a voyage: { key, wide, mesh, tex, pts }
+    sea2,
+    lines;
   const v3 = (x, y, z) => new T.Vector3(x, y, z);
 
   // ---------- building ----------
@@ -127,7 +132,9 @@ globalThis.Chart3D = (() => {
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .55, .15)) * vec3(.74, .88, 1.12), cold * .6);
     w3sn = cold * smoothstep(.34, .66, vW3N.y + (w3noise(vW3P.xz * .55) - .5) * .5);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .91, 1.), w3sn * .94);`;
-  const COAST = 128;
+  const COAST = 128,
+    LINKS = 40, // of a voyage, with the ways out of the harbour
+    DOTS = 11;
   // Radius of the shore of island i at angle a.
   function shore(i, a) {
     const x = Math.cos(a),
@@ -598,8 +605,10 @@ globalThis.Chart3D = (() => {
   ];
 
   // ---------- shaders ----------
-  const SEA_FS = () => `${W.GLSL}
+  // route: the sea of a voyage. Its shores come from one field of distances instead of five coast lines.
+  const SEA_FS = (route) => `${W.GLSL}
     varying vec3 vP; uniform vec4 uIs[${N}]; uniform vec4 uSt[${N}]; uniform sampler2D uCoast; uniform vec4 uBoat; uniform float uWake, uSelK; uniform vec3 uSunD; uniform vec2 uRose;
+    ${route ? `uniform sampler2D uField; uniform vec4 uPick; uniform vec4 uCan[3]; float fd(vec2 p) { return texture2D(uField, p / vec2(${Route3D.FIELD.x * 2}., ${Route3D.FIELD.z * 2}.) + .5).r; }` : ''}
     float cd(int i, vec2 p) { vec2 q = p - uIs[i].xy; float a = atan(q.y, q.x) / 6.28318; return length(q) - texture2D(uCoast, vec2(a, (float(i) + .5) / ${N}.)).r * 40.; }
     float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, e = b - a; return length(q - e * clamp(dot(q, e) / dot(e, e), 0., 1.)); }
     // One pen stroke of a wave: a shallow double arc in a cell of the chart.
@@ -611,11 +620,17 @@ globalThis.Chart3D = (() => {
     float glint(vec2 p, float t) { vec2 g = p / vec2(3.6, 2.3), id = floor(g), f = fract(g) - .5; float h = w3hash(id + 1.3); f -= (vec2(w3hash(id + 5.1), w3hash(id + 8.7)) - .5) * .5; return smoothstep(.2, .03, length(f * vec2(1., 3.2))) * pow(max(sin(t * (.5 + h) + h * 60.), 0.), 14.); }
     void main() {
       vec2 p = vP.xz; float d = 1e3, di = 0.; vec3 pool = vec3(0.); float shade = 1., sel = 0.;
-      for (int i = 0; i < ${N}; i++) { float q = cd(i, p); if (q < d) { d = q; di = float(i); }
+      ${
+        route
+          ? `d = fd(p); shade = 1. - .34 * smoothstep(3.5, -2., fd(p - vec2(3.4, 1.5)));
+        vec2 v = p - uPick.xy; float near = smoothstep(uPick.z * 1.9, uPick.z * 1.5, length(v)) * uPick.w; sel = near * (exp(-pow((d - 2.9 - .35 * sin(uTime * 2.2)) * 1.9, 2.)) + .3 * exp(-pow((d - 3.) * .5, 2.)));
+        for (int i = 0; i < 3; i++) { vec2 o = p - uCan[i].xy; float r = length(o); sel += uCan[i].w * .42 * smoothstep(uCan[i].z * 1.9, uCan[i].z * 1.5, r) * exp(-pow((d - 1.6 - 3.4 * fract(uTime * .45)) * 1.8, 2.)) * (1. - fract(uTime * .45)); pool += uCan[i].w * vec3(1., .56, .2) * .3 * exp(-r * r / 420.); }`
+          : `for (int i = 0; i < ${N}; i++) { float q = cd(i, p); if (q < d) { d = q; di = float(i); }
         float so = cd(i, p - vec2(5.5, 2.4)); shade *= 1. - .34 * smoothstep(5., -3., so) * uSt[i].x; 
         vec2 v = p - uIs[i].xy; float r = length(v), lit = uSt[i].y;
         pool += lit * vec3(1., .56, .2) * (.5 * exp(-r * r / 1500.) + .9 * pow(max(cos(atan(v.y, v.x) - uTime * .32 - float(i) * 1.7), 0.), 90.) * exp(-r * .013) * smoothstep(12., 34., r));
-        sel += uSt[i].z * (exp(-pow((q - 5.4 - .5 * sin(uTime * 2.2)) * 1.5, 2.)) + .25 * exp(-pow((q - 5.4) * .35, 2.))); }
+        sel += uSt[i].z * (exp(-pow((q - 5.4 - .5 * sin(uTime * 2.2)) * 1.5, 2.)) + .25 * exp(-pow((q - 5.4) * .35, 2.))); }`
+      }
       float n = w3noise(p * .05 + uTime * .03), n2 = w3noise(p * .16 - uTime * .05), n3 = w3noise(p * .55 + vec2(uTime * .3, -uTime * .16));
       vec3 deep = vec3(.012, .075, .125), mid = vec3(.03, .2, .25), near_ = vec3(.14, .5, .47);
       vec3 c = mix(deep, mid, smoothstep(.2, .8, n * .7 + n2 * .3)); c = mix(c, mid * 1.3, smoothstep(26., 6., d)); c = mix(c, near_, smoothstep(7.5, .4, d + (n2 - .5) * 3.));
@@ -703,6 +718,16 @@ globalThis.Chart3D = (() => {
     );
     sea.frustumCulled = false;
     S.add(sea);
+    Object.assign(U, {
+      uField: { value: null },
+      uPick: { value: new T.Vector4(0, 0, 1, 0) },
+      uCan: { value: [0, 1, 2].map(() => new T.Vector4(0, 0, 1, 0)) },
+    });
+    sea2 = new T.Mesh(sea.geometry, sea.material.clone());
+    sea2.material.uniforms = U;
+    sea2.material.fragmentShader = SEA_FS(true);
+    sea2.frustumCulled = sea2.visible = false;
+    S.add(sea2);
     isles = LAND.map((fn, i) => {
       const K = new Kit(),
         L = fn(K),
@@ -852,6 +877,11 @@ globalThis.Chart3D = (() => {
       dots.frustumCulled = false;
       dots.renderOrder = 1;
       S.add(dots);
+      lines = new T.InstancedMesh(new T.CircleGeometry(0.85, 12).rotateX(-Math.PI / 2), dots.material, LINKS * DOTS);
+      lines.instanceColor = new T.InstancedBufferAttribute(new Float32Array(LINKS * DOTS * 3), 3);
+      lines.frustumCulled = lines.visible = false;
+      lines.renderOrder = 1;
+      S.add(lines);
     }
     {
       const g = new T.BufferGeometry(),
@@ -947,29 +977,80 @@ globalThis.Chart3D = (() => {
   };
 
   // ---------- state ----------
-  const dock = (i) => v3(pos[i][0] + (i === 4 ? -1 : 1) * SIZE[i] * 0.55, 0, pos[i][1] + SIZE[i] * 1.12),
+  const spot = (i) => (st.way ? (i < 0 ? Route3D.home(st.wide) : way.pts[i]) : [pos[i][0], pos[i][1], SIZE[i]]),
+    berth = ([x, z, r]) => v3(x + r * 0.45, 0, z + r * 1.05);
+  const dock = (i) =>
+      st.way ? berth(spot(i)) : v3(pos[i][0] + (i === 4 ? -1 : 1) * SIZE[i] * 0.55, 0, pos[i][1] + SIZE[i] * 1.12),
     curveOf = (a, b) => {
       const A = dock(a),
         B = dock(b),
         d = B.clone().sub(A),
         n = v3(-d.z, 0, d.x).normalize(),
-        k = d.length() * 0.2 * (b > a ? 1 : -1);
+        k = d.length() * 0.2 * (st.way ? 0.6 : b > a ? 1 : -1);
       return new T.CubicBezierCurve3(
         A,
         A.clone()
           .addScaledVector(d, 0.25)
           .addScaledVector(n, k)
-          .add(v3(0, 0, 8)),
+          .add(v3(0, 0, st.way ? 3 : 8)),
         A.clone()
           .addScaledVector(d, 0.72)
           .addScaledVector(n, -k * 0.4)
-          .add(v3(0, 0, 10)),
+          .add(v3(0, 0, st.way ? 4 : 10)),
         B,
       );
     };
+  // The islands of a voyage. Built behind the mist when the chart opens, and again when a tablet is turned.
+  function chartWay(wide) {
+    const o = st.way,
+      key = [o.seed, o.level, wide].join();
+    if (!way || way.key !== key) {
+      if (way) {
+        S.remove(way.mesh);
+        way.mesh.geometry.dispose();
+        way.tex.dispose();
+      }
+      const of = {};
+      for (const q of o.stops) of[q.step] = (of[q.step] || 0) + 1;
+      const pts = o.stops.map((q) => [...Route3D.place(q, of[q.step], o.seed, wide), q.id]),
+        mesh = Route3D.mesh({ T, Kit, M, H, tree, house, mix }, o.stops, pts);
+      way = { key, pts, mesh, tex: Route3D.field(T, pts) };
+      S.add(mesh);
+    }
+    P.u.uField.value = way.tex;
+    const m = new T.Object3D(),
+      all = (st.links = [...o.stops.filter((q) => !q.step).map((q) => [-1, q.id]), ...o.links]);
+    let n = 0;
+    for (const [a, b] of all) {
+      // from shore to shore
+      const A = spot(a),
+        B = spot(b),
+        len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1,
+        ux = (B[0] - A[0]) / len,
+        uz = (B[1] - A[1]) / len,
+        from = a < 0 ? 2 : A[2] + 2.2,
+        to = len - B[2] - 2.2;
+      for (let k = 0; k < DOTS; k++) {
+        const u = k / (DOTS - 1),
+          d = from + (to - from) * u,
+          w = Math.sin(u * Math.PI) * (((a * 7 + b * 3) % 5) - 2) * 0.7;
+        m.position.set(A[0] + ux * d - uz * w, 0.3, A[1] + uz * d + ux * w);
+        m.updateMatrix();
+        lines.setMatrixAt(n++, m.matrix);
+      }
+    }
+    lines.count = n;
+    lines.instanceMatrix.needsUpdate = true;
+  }
   function layout() {
     const wide = innerWidth / innerHeight > 1.12,
-      was = pos;
+      was = pos,
+      route = !!st.way,
+      turned = st.wide !== undefined && st.wide !== wide;
+    for (const o of [sea, dots, fogMesh, ...isles]) o.visible = !route;
+    for (const o of [sea2, lines]) o.visible = route;
+    if (way) way.mesh.visible = route;
+    boat.scale.setScalar(route ? 0.86 : 1.18);
     pos = wide ? WIDE : TALL;
     st.wide = wide;
     isles.forEach((g, i) => {
@@ -977,6 +1058,16 @@ globalThis.Chart3D = (() => {
       g.rotation.y = 0;
       P.u.uIs.value[i].set(pos[i][0], pos[i][1], SIZE[i], i);
     });
+    if (route) {
+      chartWay(wide);
+      P.u.uRose.value.set(...(wide ? [104, -84] : [78, 104]));
+      if (turned || !st.boat) {
+        st.boat = dock(C.boatAt);
+        st.dir = wide ? v3(1, 0, 0) : v3(0, 0, -1);
+      }
+      if (st.sail) st.sail.c = curveOf(st.sail.from, st.sail.to);
+      return;
+    }
     P.u.uRose.value.set(...(wide ? [-14, -72] : [30, 8]));
     if (!wide) P.u.uRose.value.set(90, 118); // clear of the second island's name
     const o = new T.Object3D();
@@ -999,7 +1090,8 @@ globalThis.Chart3D = (() => {
   }
   C.open = (o) => {
     st = {
-      is: o.islands,
+      is: o.islands || [],
+      way: o.route || null,
       sel: o.sel || 0,
       inset: o.inset || { right: 0, bottom: 0 },
       t: 0,
@@ -1016,7 +1108,7 @@ globalThis.Chart3D = (() => {
     last = 0;
     if (C.ready) {
       layout();
-      o.islands.forEach((q, i) => {
+      st.is.forEach((q, i) => {
         P.u.uFog.value[i] = q.open ? 0 : 1;
         isles[i].userData.lit = q.lit ? 1 : 0;
       });
@@ -1028,6 +1120,9 @@ globalThis.Chart3D = (() => {
   };
   C.update = (list) => {
     if (st) st.is = list;
+  };
+  C.way = (o) => {
+    if (st && st.way) Object.assign(st.way, o);
   };
   C.inset = (i) => {
     if (st) st.inset = i;
@@ -1078,9 +1173,10 @@ globalThis.Chart3D = (() => {
     if (!st || !C.ready || !st.cam) return null;
     const w = innerWidth,
       h = innerHeight,
-      p = v3(pos[i][0], 1, pos[i][1] + SIZE[i] * 0.9).project(cam),
-      q = v3(pos[i][0] + SIZE[i], 1, pos[i][1]).project(cam),
-      c = v3(pos[i][0], 1, pos[i][1]).project(cam);
+      [x, z, r] = spot(i),
+      p = v3(x, 1, z + r * 0.9).project(cam),
+      q = v3(x + r, 1, z).project(cam),
+      c = v3(x, 1, z).project(cam);
     return {
       x: ((p.x + 1) / 2) * w,
       y: ((1 - p.y) / 2) * h,
@@ -1114,6 +1210,41 @@ globalThis.Chart3D = (() => {
   }
   W.overlay = overlay;
 
+  // The lines of a voyage: gold where the ship has been, running light where it can go now, faint where it could go later, almost
+  // gone where it can never get to again.
+  function stepWay(dt, col) {
+    const o = st.way,
+      at = o.path.length ? o.path[o.path.length - 1] : -1,
+      been = new Set([-1, ...o.path]),
+      later = new Set(o.open);
+    for (const [a, b] of st.links) if (later.has(a)) later.add(b); // links are in the order of the steps
+    let n = 0;
+    for (const [a, b] of st.links) {
+      const gone = been.has(a) && been.has(b) && (a < 0 || o.path[o.path.indexOf(a) + 1] === b),
+        now = a === at && o.open.includes(b),
+        far = later.has(a);
+      for (let k = 0; k < DOTS; k++) {
+        const p = gone
+          ? 0.85
+          : now
+            ? 0.6 + 0.75 * Math.pow(Math.max(0, Math.sin(st.t * 2.4 - k * 0.5)), 5)
+            : far
+              ? 0.55
+              : 0.14;
+        col.setRGB(1 * p, (gone || now ? 0.72 : 0.86) * p, (gone || now ? 0.32 : 0.74) * p);
+        lines.instanceColor.setXYZ(n++, col.r, col.g, col.b);
+      }
+    }
+    lines.instanceColor.needsUpdate = true;
+    const u = P.u,
+      s = st.sel >= 0 ? spot(st.sel) : [0, 0, 1];
+    st.lit = damp(st.lit || 0, st.sel >= 0 && !st.dive ? 1 : 0, 7, dt);
+    u.uPick.value.set(s[0], s[1], s[2], st.lit);
+    for (let i = 0; i < 3; i++) {
+      const p = o.open[i] === undefined ? null : spot(o.open[i]);
+      u.uCan.value[i].set(p ? p[0] : 0, p ? p[1] : 0, p ? p[2] : 1, p && !st.dive ? 1 : 0);
+    }
+  }
   function step(dt) {
     st.t += dt;
     const u = P.u,
@@ -1140,14 +1271,15 @@ globalThis.Chart3D = (() => {
     });
     let n = 0;
     const col = P.c || (P.c = new T.Color());
-    for (let i = 0; i < N - 1; i++)
+    if (st.way) stepWay(dt, col);
+    for (let i = 0; i < N - 1 && !st.way; i++)
       for (let k = 0; k < 16; k++) {
         const on = st.is[i + 1] && st.is[i + 1].open;
         const p = on ? 0.55 + 0.6 * Math.pow(Math.max(0, Math.sin(st.t * 1.6 - k * 0.42)), 6) : 0.16;
         col.setRGB(1 * p, 0.72 * p, 0.32 * p);
         dots.instanceColor.setXYZ(n++, col.r, col.g, col.b);
       }
-    dots.instanceColor.needsUpdate = true;
+    if (!st.way) dots.instanceColor.needsUpdate = true;
     // boat
     const s = st.sail;
     let speed = 0;
@@ -1182,8 +1314,8 @@ globalThis.Chart3D = (() => {
       top = ins.top || 0, // the bar over an upright chart
       uy = 1 - (ins.bottom + top) / h,
       tan = Math.tan((cam.fov * Math.PI) / 360),
-      ex = st.wide ? 128 : 74,
-      ez = st.wide ? 86 : 128,
+      ex = st.way ? (st.wide ? 123 : 82) : st.wide ? 128 : 74,
+      ez = st.way ? (st.wide ? 88 : 122) : st.wide ? 86 : 128,
       pit = st.wide ? 0.86 : 0.98;
     let dist = Math.max(ex / (tan * asp * ux), (ez * Math.sin(pit)) / (tan * uy * 0.92)),
       az = 0,
@@ -1191,7 +1323,7 @@ globalThis.Chart3D = (() => {
       tx = 3,
       tz = st.wide ? 2 : 2,
       ty = 0;
-    const sel = pos[st.sel];
+    const sel = spot(st.sel);
     tx += (sel[0] - tx) * 0.05;
     tz += (sel[1] - tz) * 0.05;
     const open = 1 - Math.pow(1 - clamp(st.t / 1.6), 3);
@@ -1202,11 +1334,11 @@ globalThis.Chart3D = (() => {
       d.t += dt * 1000;
       const q = clamp(d.t / d.ms),
         e = q * q * q * (q * (6 * q - 15) + 10),
-        I = pos[d.i];
+        I = spot(d.i);
       tx = lerp(tx, I[0], ss(0, 0.6, q));
       tz = lerp(tz, I[1], ss(0, 0.6, q));
       ty = 4 * e;
-      dist = lerp(dist, 90, e);
+      dist = lerp(dist, st.way ? 48 : 90, e);
       p = lerp(p, 0.55, e);
       az = lerp(0, Math.PI / 4, e * 0.8);
       off = 1 - e;

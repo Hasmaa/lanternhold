@@ -14,8 +14,13 @@ const DARE = {
   types: ['grunt', 'runner', 'shield', 'tank'],
 };
 // The offer keeps out of the waves with high tide or eruptions, on Hearthrock out of the first season.
-globalThis.dareWave = (w) =>
-  w % 3 === (['tide', 'vent'].includes(GROUND_OF[Waves.biome]) ? 1 : 2) && w > (Waves.biome === 'hearthrock' ? 3 : 1);
+// In a fight of a voyage it is always the second wave.
+globalThis.dareWave = (w) => {
+  if (Waves.leg) return w === 2;
+  return (
+    w % 3 === (['tide', 'vent'].includes(GROUND_OF[Waves.biome]) ? 1 : 2) && w > (Waves.biome === 'hearthrock' ? 3 : 1)
+  );
+};
 
 Object.assign(IsoGame.prototype, {
   initDares() {
@@ -44,8 +49,9 @@ Object.assign(IsoGame.prototype, {
         type = list[Math.floor(rnd() * list.length)];
       if (!type) this.dares.set(w, null);
       else {
-        const n = Math.min(16, Math.max(2, Math.round(DARE.threat(w) / THREAT_COST[type])));
-        this.dares.set(w, { w, type, n, gold: Math.round(DARE.gold(w) / n) * n });
+        const far = w + (Waves.leg ? Waves.leg.from : 0),
+          n = Math.min(16, Math.max(2, Math.round(DARE.threat(far) / THREAT_COST[type])));
+        this.dares.set(w, { w, type, n, gold: Math.round(DARE.gold(far) / n) * n });
       }
     }
     return this.dares.get(w);

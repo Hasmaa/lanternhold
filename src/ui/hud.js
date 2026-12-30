@@ -415,6 +415,18 @@ Object.assign(IsoGame.prototype, {
     const st = { selected: false, afford: true, hover: false, press: false, key: '', lift: 0 };
     const cell = this.live3D('card_' + type, px, stack ? y + 12 : y + h - 38, [art, light], box, 0, 3);
     if (cell) cell.img.setScale(cell.img.scaleX * (stack ? 0.74 : tight ? 0.86 : 0.93));
+    // Towers that sail along in a voyage: how many are left to place for nothing.
+    const free = () => {
+      const n = Voyage.spare(type);
+      if (n === (st.free || 0)) return;
+      st.free = n;
+      coin.setVisible(!n);
+      cost
+        .setText(n ? `${n} free` : String(def.cost))
+        .setX(n ? (stack ? px - (Number(cost.width) || 34) / 2 : tx) : cx0 + 15);
+      st.key = '';
+      draw();
+    };
     const draw = () => {
       const state = st.press ? 'press' : st.hover || st.selected ? 'hover' : 'rest',
         key = state + st.selected + st.afford;
@@ -430,7 +442,7 @@ Object.assign(IsoGame.prototype, {
         name.setAlpha(st.afford ? 1 : 0.65);
         coin.setAlpha(a);
         light.setAlpha(st.selected ? 0.6 : st.afford ? 0.3 : 0.08);
-        cost.setColor(st.afford ? UI.accent : UI.bad);
+        cost.setColor(st.free ? '#b6e07a' : st.afford ? UI.accent : UI.bad);
       }
       if (cell) {
         cell.hover = st.hover;
@@ -490,6 +502,7 @@ Object.assign(IsoGame.prototype, {
           .setScale(k / (2 * PX));
       },
       setAffordable(on) {
+        free();
         if (st.afford !== on) {
           st.afford = on;
           draw();

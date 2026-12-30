@@ -166,6 +166,7 @@ globalThis.Waves = {
   island: 'hearthrock',
   difficulty: 'keeper',
   twists: [],
+  leg: null,
   scale: FOE_DIFFICULTY.keeper,
   mods: null,
   seed: 1,
@@ -179,7 +180,8 @@ globalThis.Waves = {
 globalThis.setupRun = function setupRun(seed = 1) {
   const R = globalThis.Run || {},
     W = Waves;
-  W.mode = R.mode === 'endless' || R.mode === 'daily' ? R.mode : 'campaign';
+  W.mode = ['endless', 'daily', 'voyage'].includes(R.mode) ? R.mode : 'campaign';
+  W.leg = (W.mode === 'voyage' && R.leg) || null; // a fight of a voyage, see composeWave
   W.island = ISLAND_WAVES[R.island] ? R.island : ISLAND_WAVES[R.biome] ? R.biome : 'hearthrock';
   W.biome = ISLAND_WEATHER[R.biome] ? R.biome : W.island;
   W.difficulty = FOE_DIFFICULTY[R.difficulty] ? R.difficulty : 'keeper';
@@ -565,13 +567,18 @@ function bossOrder(round) {
   return ids;
 }
 
-function composeWave(w) {
+// n: the wave of this run. A fight of a voyage (Waves.leg, see voyage.js) begins further on: its first waves are like wave
+// leg.from + 1 and on, and its champion or boss comes in its last one.
+function composeWave(n) {
   const E = ENDLESS,
+    L = Waves.leg,
+    w = n + (L ? L.from : 0),
+    last = n === TOTAL_WAVES,
     rng = makeRng(Waves.seed ^ Math.imul(w, 0x6c8e9cf5)),
     theme = themeAt(w);
-  const tough = (COMPOSED[Waves.biome] || 1) * (Waves.mode === 'daily' ? COMPOSED.daily : 1);
-  const bossWave = w % E.bossEvery === 0,
-    champ = !bossWave && w % E.champEvery === 0;
+  const tough = (COMPOSED[Waves.biome] || 1) * (Waves.mode === 'daily' ? COMPOSED.daily : L ? L.hp : 1);
+  const bossWave = L ? last && !!L.boss : w % E.bossEvery === 0,
+    champ = L ? last && !!L.champion : !bossWave && w % E.champEvery === 0;
   let budget = Math.min(E.cap, E.budget0 + E.perWave * w) * (0.92 + rng() * 0.16);
   if (bossWave) budget *= 0.55;
   else if (champ) budget *= 0.8;
@@ -609,12 +616,24 @@ function composeWave(w) {
     idea: theme.id,
     line: theme.line,
     theme: theme.id,
-    hp: tough * (E.hp0 + (E.hp1 - E.hp0) * Math.min(1, w / 10)),
+    hp: ((tough * (E.hp0 + (E.hp1 - E.hp0) * Math.min(1, w / 10))) / hpMul(n)) * hpMul(w), // startWave takes it x hpMul(n)
     groups,
     champion: champ ? makeChampion(w, rng) : null,
     boss: null,
   };
-  if (bossWave) {
+  if (bossWave && L) {
+    const B = BOSSES[L.boss];
+    def.boss = {
+      id: L.boss,
+      name: B.name,
+      hp: Math.round(tough * L.bossHp * E.bossHp * hpMul(w)),
+      at: 9500,
+      lane: lanes,
+      lesser: false,
+    };
+    def.name = B.name;
+    def.line = B.answer;
+  } else if (bossWave) {
     const k = w / E.bossEvery - 1,
       id = bossOrder(Math.floor(k / 5))[k % 5],
       B = BOSSES[id];

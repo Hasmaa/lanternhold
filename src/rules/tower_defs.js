@@ -92,7 +92,7 @@ for (const k of TOWER_ORDER) {
   Object.defineProperty(def, 'cost', {
     enumerable: true,
     get() {
-      return Math.round(this.baseCost * COSTS.tower * COSTS.crowd);
+      return Voyage.spare(this.key) ? 0 : Math.round(this.baseCost * COSTS.tower * COSTS.crowd); // on board already
     },
   });
 }

@@ -1,0 +1,80 @@
+/* The voyage (voyage_ui.js). Same measures and materials as shell.css. */
+
+/* The stops on the sea: a brass coin with the kind of the stop, and a small one with what a fight gives. */
+#shell .stop { position: absolute; left: 0; top: 0; width: 3.7rem; height: 3.7rem; border-radius: 50%; display: grid; place-items: center; color: #ffeec8; background: radial-gradient(circle at 50% 35%, #6d4a2c, #2f1c10 80%); box-shadow: 0 0 0 0.25rem #a8762f, 0 0.4rem 1rem rgba(4, 8, 16, 0.6); z-index: 1; }
+.stop::before { content: ''; position: absolute; inset: -5rem -1.6rem -0.6rem; border-radius: 2rem; }
+.stop .ic { width: 2.1rem; height: 2.1rem; }
+#shell .stop.k-hard { background: radial-gradient(circle at 50% 35%, #a83a34, #4a1014 80%); }
+#shell .stop.k-boss { width: 4.8rem; height: 4.8rem; background: radial-gradient(circle at 50% 35%, #6f4ab8, #24123e 80%); } .stop.k-boss .ic { width: 2.8rem; height: 2.8rem; }
+#shell .stop.k-merchant { background: radial-gradient(circle at 50% 35%, #b98324, #5a3608 80%); }
+#shell .stop.k-event { background: radial-gradient(circle at 50% 35%, #2f7f94, #0f3444 80%); }
+#shell .stop.k-rest { background: radial-gradient(circle at 50% 35%, #4f8f45, #1a3c1c 80%); }
+.stop i { position: absolute; right: -0.9rem; bottom: -0.7rem; width: 2.3rem; height: 2.3rem; border-radius: 50%; display: grid; place-items: center; color: #3a1f06; background: linear-gradient(#ffe08a, #f2a52c); box-shadow: 0 0 0 0.15rem #3a220c; }
+.stop i .ic { width: 1.5rem; height: 1.5rem; }
+#shell .stop.can { box-shadow: 0 0 0 0.3rem #ffd34d, 0 0 1.6rem rgba(255, 200, 80, 0.75); animation: beckon 1.8s ease-in-out infinite; }
+@keyframes beckon { 50% { box-shadow: 0 0 0 0.3rem #ffd34d, 0 0 0 0.8rem rgba(255, 211, 77, 0.28), 0 0 2rem rgba(255, 200, 80, 0.8); } }
+#shell .stop.sel { box-shadow: 0 0 0 0.35rem #fff0c0, 0 0 2rem rgba(255, 220, 130, 0.9); z-index: 2; }
+#shell .stop.been { color: #ffd34d; background: #2f1c10; } #shell .stop.no { filter: saturate(0.25) brightness(0.6); }
+
+/* What is on board, in the bar. */
+.voyage .stat { display: flex; align-items: center; gap: 0.7rem; min-height: 3.8rem; padding: 0 1.3rem; border-radius: 1.3rem; font-size: 1.8rem; font-weight: 600; font-variant-numeric: tabular-nums; background: rgba(30, 18, 14, 0.78); box-shadow: inset 0 0 0 0.1rem rgba(255, 211, 77, 0.3); }
+.voyage .stat .ic { width: 2rem; height: 2rem; } .voyage .stat.heart .ic { color: #ff7a5c; } .voyage .stat.coin .ic { color: var(--gold); }
+#shell .voyage .btn.plain.on { font-size: 1.8rem !important; padding: 0.2rem 1.3rem !important; background: rgba(30, 18, 14, 0.78) !important; gap: 0.7rem; } .voyage .btn.plain.on .ic { width: 2rem; height: 2rem; }
+
+/* The card of a stop. */
+.voyage .in > * { flex: none; }
+.voyage .isl dl { grid-template-columns: 8.4rem 1fr; } .voyage .isl dd { font-size: 1.4rem; line-height: 1.35; }
+.fx { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.fx li { display: flex; align-items: flex-start; gap: 0.7rem; font-weight: 600; font-size: 1.4rem; line-height: 1.3; } .fx .ic { flex: none; width: 1.7rem; height: 1.7rem; margin-top: 0.05rem; }
+.paper .fx .good { color: #3f7a22; } .paper .fx .bad { color: #ab3520; } .wood .fx .good { color: #b8ea7e; } .wood .fx .bad { color: #ffa78f; }
+.either { position: relative; display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem 1.2rem; border-radius: 1.1rem; background: rgba(255, 250, 236, 0.6); box-shadow: inset 0 0 0 0.1rem rgba(140, 95, 45, 0.4); }
+.either em { position: absolute; bottom: -1.5rem; left: 50%; translate: -50%; z-index: 1; font-style: normal; font-weight: 600; font-size: 1.2rem; padding: 0 0.9rem; border-radius: 1rem; color: #fff3d6; background: #8a5f34; }
+.either.prize { background: #ffe9b0; box-shadow: inset 0 0 0 0.15rem #d9a54c; }
+.levels { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.6rem; }
+#shell .levels button { min-height: 4.4rem; display: grid; place-items: center; border-radius: 1rem; font-weight: 600; font-size: 1.8rem; background: rgba(255, 250, 236, 0.65); box-shadow: inset 0 0 0 0.1rem rgba(140, 95, 45, 0.45); }
+#shell .levels [aria-checked='true'] { background: #ffe7ab; box-shadow: inset 0 0 0 0.25rem #c77d1c; } .levels [aria-disabled='true'] { opacity: 0.5; } .levels .ic { width: 1.6rem; height: 1.6rem; }
+.voyage ul.rules { margin: 0; padding: 0 0 0 1.8rem; font-size: 1.4rem; display: grid; gap: 0.3rem; }
+.seed { display: flex; align-items: center; justify-content: space-between; font-size: 1.3rem; }
+
+/* The windows in which something is decided. */
+.voyage.busy .isl { visibility: hidden; } .voyage .veil { background: radial-gradient(ellipse at 50% 45%, rgba(20, 11, 8, 0.35), rgba(14, 7, 8, 0.72)); }
+.voyage .deal { width: 96rem; gap: 1.2rem; z-index: 3; margin-top: 2.4rem; max-height: calc(100vh - 9rem); max-height: calc(100dvh - 9rem); } .deal h2, .deal .lead, .deal .news { text-align: center; }
+.deal .lead { color: var(--sub); margin-top: -0.8rem !important; font-size: 1.5rem; } .news { padding-bottom: 1.1rem; border-bottom: 0.1rem solid rgba(255, 211, 120, 0.22); } .news b { color: #b8ea7e; }
+.picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; min-height: 0; padding: 0.4rem; } .picks.n2, .picks.n4 { grid-template-columns: repeat(2, 1fr); } .picks.n1 { grid-template-columns: minmax(0, 46rem); justify-content: center; } .picks.n0 { display: none; }
+#shell .pick { position: relative; display: flex; align-items: center; gap: 1.4rem; padding: 1.4rem 1.6rem; border-radius: 1.4rem; color: var(--pink); background: var(--fibre), linear-gradient(#fbf0d6, #ecd8ae); box-shadow: 0 0.4rem 0 #5a3a1c, 0 0.9rem 1.8rem rgba(8, 3, 2, 0.4), inset 0 0 0 0.12rem #9a6c34; transition: translate 0.12s, filter 0.12s; }
+.pick:not([aria-disabled]):hover { translate: 0 -0.3rem; filter: brightness(1.05); } .pick:not([aria-disabled]):active { translate: 0 0.2rem; }
+#shell .pick.rare { box-shadow: 0 0.4rem 0 #1f4a7a, 0 0.9rem 1.8rem rgba(8, 3, 2, 0.4), inset 0 0 0 0.25rem #4f9fe0; } #shell .pick.fabled { box-shadow: 0 0.4rem 0 #4a2a86, 0 0.9rem 1.8rem rgba(8, 3, 2, 0.4), inset 0 0 0 0.25rem #b07cf5; }
+.pick[aria-disabled] > :not(.off) { opacity: 0.5; }
+.pic { flex: none; width: 5.2rem; height: 5.2rem; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #6d4a2c, #2f1c10 80%); box-shadow: 0 0 0 0.2rem #a8762f; }
+.pick .what { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; flex: 1; font-size: 1.4rem; line-height: 1.3; } .pick .what > b { font-size: 1.8rem; line-height: 1.15; } #shell .tagl { color: #96540f; font-weight: 600; }
+.pick .fx .good { color: #3f7a22; } .pick .fx .bad { color: #ab3520; }
+.pick em { font-style: normal; font-weight: 600; } .pick .price { display: flex; align-items: center; gap: 0.5rem; font-size: 1.9rem; color: #96540f; } .price .ic { width: 2rem; height: 2rem; } .pick .off { font-size: 1.3rem; color: #ab3520; max-width: 10rem; text-align: right; }
+#shell .gift .pick, #shell .tower .pick { flex-direction: column; text-align: center; } .gift .pick .what, .tower .pick .what { align-items: center; } .gift .pick .pic, .tower .pick .pic { width: 7.2rem; height: 7.2rem; }
+.deal .foot { display: flex; justify-content: space-between; gap: 1rem; } .deal .foot > :only-child { margin: 0 auto; } #shell .btn.peek { position: absolute; left: 50%; bottom: 2rem; translate: -50%; z-index: 3; }
+
+/* The end. */
+.voyage .over { width: 62rem; text-align: center; } .over.won h2 { color: var(--gold); }
+.trail { display: flex; justify-content: center; gap: 1.6rem; padding: 0.8rem 0; } .trail > span { position: relative; width: 4.6rem; height: 4.6rem; border-radius: 50%; display: grid; place-items: center; color: rgba(255, 236, 200, 0.25); background: rgba(20, 10, 4, 0.42); }
+.trail > span + span::before { content: ''; position: absolute; right: 100%; top: 50%; width: 1.6rem; height: 0.3rem; background: rgba(255, 236, 200, 0.18); } .trail .ic { width: 2.3rem; height: 2.3rem; }
+.trail .on { color: #3a1f06; background: linear-gradient(#ffe08a, #f2a52c); } .trail > span.on + span.on::before { background: var(--gold); } .trail .fell { color: #ffd9cc; background: #8c2d20; }
+.sums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; } .sums span { display: flex; flex-direction: column; padding: 0.8rem; border-radius: 1.1rem; background: rgba(20, 10, 4, 0.36); } .sums b { font-size: 2.6rem; line-height: 1.15; color: var(--gold); font-variant-numeric: tabular-nums; } .sums small { color: var(--sub); }
+#shell .gain { display: flex; align-items: center; justify-content: center; gap: 0.8rem; font-weight: 600; font-size: 1.6rem; } .gain .ic { width: 2rem; height: 2rem; color: #ff8a2c; }
+
+.cargoc { width: 64rem; } .lists { padding: 0.3rem; display: flex; flex-direction: column; gap: 0.9rem; min-height: 0; } .goods { list-style: none; margin: 0 0 0.8rem; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.6rem; }
+.goods li { display: flex; gap: 1rem; align-items: center; } .goods li span { min-width: 0; } .goods .pic { width: 4rem; height: 4rem; } .goods b, .goods small { display: block; } .goods small { color: var(--sub); line-height: 1.3; }
+
+/* Without the live chart. */
+.flat { position: absolute; inset: 0; z-index: -1; } .flat line { stroke: rgba(255, 236, 200, 0.35); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; } .flat .on { stroke: #ffd34d; }
+
+/* Smaller windows. */
+.up .btn.mode { min-height: 7rem; } .up .modes { grid-template-columns: repeat(2, 1fr); }
+.up .voyage.chart .sea .btn .lb { position: static; width: auto; height: auto; opacity: 1; } .up .voyage.chart .sea .btn:first-child .lb { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+.up .voyage .stat { min-height: 4.6rem; padding: 0 1rem; } .up.tall .voyage .card.isl { height: min(36rem, 45dvh); }
+.up #shell .stop { width: 3.3rem; height: 3.3rem; } .up #shell .stop.k-boss { width: 4.2rem; height: 4.2rem; } .up .stop::before { inset: -2rem -2.4rem -0.4rem; }
+.up .picks, .up .picks.n2, .up .picks.n4 { grid-template-columns: 1fr; } .up #shell .deal .pick { flex-direction: row; text-align: left; } .up .deal .pick .what { align-items: flex-start; } .up .deal .pick .pic { width: 5.2rem; height: 5.2rem; } .up .voyage .deal { width: calc(100vw - 2.4rem); }
+.up .goods { grid-template-columns: 1fr; } .up .trail { gap: 0.8rem; } .up .trail > span { width: 4rem; height: 4rem; } .up .trail > span + span::before { width: 0.8rem; } .up .sums { grid-template-columns: repeat(2, 1fr); }
+.low .voyage .deal { zoom: 0.86; width: 104rem; margin-top: 3rem; max-height: calc(100vh / 0.86 - 9.4rem); } .low .pick .pic { width: 4.6rem; height: 4.6rem; } .low .gift .pick .pic, .low .tower .pick .pic { width: 5.2rem; height: 5.2rem; }
+.low #shell .stop { width: 4rem; height: 4rem; } .low .voyage .stat { min-height: 4.8rem; } .low .voyage .txt2 { font-size: 1.35rem; } .low .voyage .isl .either { padding: 0.7rem 1rem; }
+.isl .in + .choose.gain2 { border-top: 0; padding-top: 0; }
+.up .voyage .isl .txt2 { display: none; } .up .voyage .isl .either { padding: 0.8rem 1.1rem; gap: 0.35rem; } .up .voyage .seed { position: absolute; right: 2.4rem; top: 1.7rem; gap: 0.6rem; } .up .voyage .seed .dim { display: none; }
+.low .voyage .in > h3, .up .voyage .in > h3 { font-size: 1.4rem; } .low .voyage .in > p, .up .voyage .in > p { font-size: 1.35rem; line-height: 1.3; }

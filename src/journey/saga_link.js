@@ -132,6 +132,7 @@ globalThis.SagaLink = (() => {
             endless: [],
             difficulties: {},
             daily: all() || stars('hearthrock') > 0,
+            voyage: 0,
             towers: ['archer', 'cannon', 'frost', 'fire', 'lightning'],
             abilities: ['meteor', 'nova'],
           };
@@ -253,6 +254,7 @@ globalThis.SagaLink = (() => {
     again() {
       const r = L.run();
       if (r.vs) return L.start({ vs: r.vs });
+      if (r.mode === 'voyage') return !!get(() => Voyage.fight(), null); // the same stop, with the lives that are left
       return L.start({ mode: r.mode, island: r.island, difficulty: r.difficulty });
     },
 
@@ -278,6 +280,14 @@ globalThis.SagaLink = (() => {
         endsIn: get(() => S().dailyEndsIn(), 0),
       };
     },
+    // Voyages: { open: the highest level that can be sailed, 0 for none yet; won: the highest level won; level, step: the best of the rest }
+    voyage: () => ({
+      won: 0,
+      level: 0,
+      step: 0,
+      ...get(() => P() && P().get().voyage, {}),
+      open: unlocked().voyage || 0,
+    }),
     // The last seven days, today last: [{ key, day: 'Mo', today, played, won }], and how many days in a row were played.
     week(now = Date.now()) {
       const kept = get(() => P() && P().get().daily, {}),
@@ -437,7 +447,9 @@ globalThis.SagaLink = (() => {
               ? L.island(u.id).name
               : u.kind === 'daily'
                 ? 'The daily island'
-                : cap(u.id);
+                : u.kind === 'voyage'
+                  ? 'Voyages'
+                  : cap(u.id);
     },
 
     // The one thing to try after a defeat. gold: what was left unspent. by: what took the most lives, { kind: 'foes' | 'bosses', id }, or null.

@@ -399,7 +399,7 @@ Object.assign(IsoGame.prototype, {
     if (now < h.biteAt) return;
     h.biteAt = now + HERO.bite.ms;
     this.events.emit('td:heroBite', { h, e });
-    this.heroHurt(HERO.bite.dmg * (e.lives || 1) * (1 + HERO.bite.perWave * Math.max(0, this.wave - 1)), e);
+    this.heroHurt(HERO.bite.dmg * (e.lives || 1) * (1 + HERO.bite.perWave * Math.max(0, this.depth() - 1)), e);
   },
   // Bosses and champions cannot be stopped. They push whoever stands in their way.
   heroShoved(now) {
@@ -409,7 +409,7 @@ Object.assign(IsoGame.prototype, {
       if (!this.heroYields(e) || !this.onRoad(e) || Math.hypot(e.x - h.x, e.y - h.y) > 0.8) continue;
       h.shoveAt = now + HERO.shove.ms;
       this.events.emit('td:heroBite', { h, e });
-      this.heroHurt(HERO.shove.dmg * (1 + HERO.bite.perWave * Math.max(0, this.wave - 1)), e);
+      this.heroHurt(HERO.shove.dmg * (1 + HERO.bite.perWave * Math.max(0, this.depth() - 1)), e);
       return;
     }
   },

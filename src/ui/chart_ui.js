@@ -230,21 +230,10 @@ globalThis.ChartUI = (() => {
   U.leave = async () => {
     if (going) return;
     going = true;
-    const t = TitleUI.scene;
     await Shell.mist(1, 420);
     Shell.closeAll();
     going = false;
-    if (t && t.stale) {
-      t.stale = false;
-      t.resized();
-    }
-    if (t && UI3.cells.title) {
-      UI3.cells.title.built = null;
-    }
-    if (t) {
-      t.revealed = false;
-      t.reveal(350);
-    }
+    TitleUI.back();
     Shell.mist(0, 700);
   };
 
@@ -326,6 +315,8 @@ globalThis.ChartUI = (() => {
         btn('Title', () => U.leave(), { icon: 'back', cls: 'plain', cue: 'none' }),
         h('h1', null, 'The Ember Sea'),
         h('span.sum', null, icon('star'), `${SagaLink.totalStars()} of 15`),
+        SagaLink.voyage().open > 0 &&
+          btn('Voyage', () => VoyageUI.enter(), { icon: 'flag', cls: 'plain', cue: 'click', title: 'Voyage' }),
         purse(),
         btn('Codex', () => CodexUI.open(), { icon: 'book', cls: 'plain', cue: 'none' }),
       ),

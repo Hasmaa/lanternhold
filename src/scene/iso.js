@@ -58,7 +58,7 @@ class IsoGame extends Phaser.Scene {
     for (let r = 0; r < MAP_R; r++) this.occupied.push(Array(MAP_C).fill(false));
 
     const autoplayPage = typeof location !== 'undefined' && /autoplay/.test(location.search);
-    this.seasonBase = autoplayPage ? Math.floor(Math.random() * 4) : 0;
+    this.seasonBase = autoplayPage ? Math.floor(Math.random() * 4) : globalThis.Run?.season || 0;
     this.setSeason(this.wave || globalThis.Run?.resume?.wave || 0); // a run that goes on opens in its own season
     this.drawBackdrop();
     this.mapObjs = [];
@@ -133,7 +133,7 @@ class IsoGame extends Phaser.Scene {
       if (!this.uiBusy() && !(performance.now() < this.talkedTill)) (this.askWave || this.startWave).call(this);
     }); // a press too many in a story does not call the wave
     this.input.keyboard.on('keydown-R', () => {
-      if (this.over) this.scene.restart();
+      if (this.over && !Waves.leg) this.scene.restart();
     });
     this.input.keyboard.on('keydown-Z', (ev) => {
       if (ev && (ev.ctrlKey || ev.metaKey)) this.undoBuild();

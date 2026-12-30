@@ -311,7 +311,21 @@ Object.assign(IsoGame.prototype, {
       pic = UIK.icon(this, 'wren', 0, 0, 46, 0),
       arc = this.add.graphics(),
       sec = UIK.text(this, 0, 0, '', 18, { bold: true, origin: 0.5 }).setShadow(0, 1, '#1a0f06', 4 * PX),
-      tag = this.add.circle(20, -20, 9.5, 0x3a2412).setStrokeStyle(1.5, 0xe0b050),
+      tag = this.add
+        .image(
+          20,
+          -20,
+          UIK.bake(this, 'uiherotag', 24, 24, (c) => {
+            c.beginPath();
+            c.arc(12, 12, 9.5, 0, 7);
+            c.fillStyle = '#3a2412';
+            c.fill();
+            c.lineWidth = 1.5;
+            c.strokeStyle = '#e0b050';
+            c.stroke();
+          }),
+        )
+        .setScale(1 / PX),
       lvl = UIK.text(this, 20, -20, '1', 12, { bold: true, origin: 0.5, color: UI.accent }),
       cap = UIK.key(this, 0, R + 1, 'Y', 0),
       F = Math.max(60, fingerPx()),

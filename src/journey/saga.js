@@ -15,7 +15,7 @@
 //              embers                      embers free to spend; embersEarned is the total so far
 //              perks                       ids of the perks bought
 //              seen                        { foes: {id: true}, towers, branches, fusions, bosses, islands, seasons, weather, ... }
-//              unlocked                    { islands: [], towers: [], abilities: [], difficulties: {island: []}, endless: [], daily }
+//              unlocked                    { islands: [], towers: [], abilities: [], difficulties: {island: []}, endless: [], daily, voyage }
 //              story                       what Story has said: { id: [times, order] }
 //              reset()                     forgets everything (the interface asks "are you sure?" first)
 //
@@ -42,6 +42,9 @@
 //
 // Events sent  td:story { id, kind, trigger, lines: [{ who, name, text }] }   show them one after another, never two at once
 //              td:unlock { kind, id }    td:achievement { id, name, text }
+//
+// A voyage (voyage.js) is a run of its own kind: Run.mode 'voyage', with Run.leg for the waves. It keeps its own record and leaves the
+// unfinished run of the other modes alone.
 //
 // Test hooks   ?island=saltmarsh ?difficulty=hollow ?mode=endless ?mode=daily ?perks=a,b ?twists=a,b set the Run from the
 //              address. ?story lets the characters speak on an ?autoplay page.
@@ -482,6 +485,7 @@
       dailyWins: 0, // days won, each counted once
       days: { last: '', row: 0, most: 0, top: 0, topDay: '' }, // daily islands: the last one, days in a row, the longest row, the best score
       endless: {}, // island -> { wave, score, ms }
+      voyage: { won: 0, level: 0, step: 0, runs: 0 }, // the highest level won; the furthest stop reached on the highest level tried; how many
       losses: {}, // island -> defeats since the last win there
       counters: { runs: 0, wins: 0, kills: 0, built: 0, fusions: 0, reactions: 0, flawless: 0 },
       last: { island: 'hearthrock', difficulty: 'keeper' },
@@ -551,6 +555,8 @@
             score: num(raw.endless[id].score),
             ms: num(raw.endless[id].ms),
           };
+    if (isObj(raw.voyage)) for (const k in p.voyage) p.voyage[k] = Math.max(0, Math.floor(num(raw.voyage[k])));
+    p.voyage.won = Math.min(p.voyage.won, VOYAGE_LEVELS.length);
     if (isObj(raw.losses))
       for (const { id } of ISLANDS) if (num(raw.losses[id])) p.losses[id] = Math.max(0, raw.losses[id]);
     if (isObj(raw.counters)) for (const k in p.counters) p.counters[k] = Math.max(0, num(raw.counters[k]));
@@ -574,9 +580,10 @@
       }
     return p;
   }
-  // One ember for every star on every difficulty, one for each island goal, one for each daily island won, one for every six endless waves past the twelfth.
+  // One ember for every star on every difficulty, one for each island goal, one for each daily island won, one for every six
+  // endless waves past the twelfth, two for every voyage level won.
   function earned(p) {
-    let n = p.dailyWins;
+    let n = p.dailyWins + VOYAGE.embers * p.voyage.won;
     for (const id in p.best) for (const d in p.best[id]) n += p.best[id][d].stars;
     for (const id in p.goals) n += Object.keys(p.goals[id]).length;
     let far = 0;
@@ -641,6 +648,7 @@
       difficulties: {},
       endless: [],
       daily: all || starsOf('hearthrock') > 0,
+      voyage: all || starsOf('hearthrock') > 0 ? Math.min(VOYAGE_LEVELS.length, all ? 99 : P().voyage.won + 1) : 0, // the highest level open
     };
     let open = true;
     for (const isle of ISLANDS) {
@@ -908,7 +916,8 @@
     };
   }
   const store = (g, left) => {
-    if (g.wave > 0 || g.towers.length) Store.write(RUN_KEY, JSON.stringify(snapshot(g, left)));
+    if (Run.mode !== 'voyage' && (g.wave > 0 || g.towers.length))
+      Store.write(RUN_KEY, JSON.stringify(snapshot(g, left)));
   };
   // The foes that still walked when the run was left, or null. What cannot be read is left out.
   function stragglersOf(left) {
@@ -1369,7 +1378,7 @@
       staged = /[?&](wave|gold|defend|fuse)\b/.test(q());
     const S = (g.saga = {
       record: !auto && !staged, // a run set up by a test hook is not written into the profile
-      speaks: (!auto || qp('story') !== null) && !isGuest(),
+      speaks: (!auto || qp('story') !== null) && !isGuest() && Run.mode !== 'voyage',
       restoring: false,
       offerOpen: false,
       won: [],
@@ -1607,10 +1616,11 @@
               g.weatherPlan[w] = 'clear';
               Waves.views.clear();
             }
-        if (resume) {
+        if (resume || Run.mode === 'voyage') {
           Sfx.hushed = true;
           try {
-            restore(g, resume);
+            if (resume) restore(g, resume);
+            else Voyage.board(g);
           } finally {
             Sfx.hushed = false;
           }
@@ -1644,6 +1654,7 @@
       }
     });
     if (S.speaks) attachStory(g);
+    if (Run.mode === 'voyage') Voyage.attach(g);
   }
 
   function keepEndless(wave, g) {
@@ -1657,6 +1668,7 @@
 
   // Writes a finished run into the profile and says what it brought.
   function finish(g, stats) {
+    if (Run.mode === 'voyage') return (Saga.lastResult = Voyage.finish(g, stats));
     const S = g.saga,
       p = P(),
       res = {
@@ -1737,7 +1749,8 @@
       fresh('tower', before.towers, after.towers);
       fresh('ability', before.abilities, after.abilities);
       fresh('endless', before.endless, after.endless);
-      if (after.daily && !before.daily) res.unlocked.push({ kind: 'daily', id: 'daily' });
+      if (after.daily && !before.daily)
+        res.unlocked.push({ kind: 'daily', id: 'daily' }, { kind: 'voyage', id: 'voyage' });
       award('end', { ...stats, g });
       res.achievements = S.won.slice();
       for (const u of res.unlocked) g.events.emit('td:unlock', u);
@@ -1760,6 +1773,21 @@
     }
     Saga.lastResult = res;
     return res;
+  }
+
+  // A fight of a voyage is over. won: the whole voyage; over: it ends here. step: how many stops are behind. Returns the embers it brought.
+  function voyaged({ won, over, level, step, kills }) {
+    const p = P(),
+      v = p.voyage,
+      was = earned(p);
+    p.counters.kills += kills;
+    if (over) v.runs++;
+    if (won) v.won = Math.max(v.won, level);
+    if (level > v.level) Object.assign(v, { level, step });
+    else if (level === v.level) v.step = Math.max(v.step, step);
+    dirty = false;
+    Profile.save();
+    return earned(p) - was;
   }
 
   // ---------- who speaks when ----------
@@ -1894,6 +1922,8 @@
       return Run.seed == null ? null : Run.seed >>> 0;
     },
     startRun,
+    setRun,
+    voyaged,
     canStart,
     savedRun,
     resumeRun,

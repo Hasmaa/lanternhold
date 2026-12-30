@@ -61,7 +61,7 @@ Object.assign(IsoGame.prototype, {
   },
 
   // Damage of an ability at wave w. All of them scale with the run.
-  abilityDamage(kind, wave = this.wave) {
+  abilityDamage(kind, wave = this.depth()) {
     const w = Math.max(1, wave || 1);
     if (kind === 'meteor') return 36 + 12 * w;
     if (kind === 'nova') return 12 + 4 * w;
@@ -69,7 +69,7 @@ Object.assign(IsoGame.prototype, {
     return 0;
   },
   // The full numbers for an ability: damage, radius and its status effect.
-  abilitySpec(kind, wave = this.wave) {
+  abilitySpec(kind, wave = this.depth()) {
     const dmg = this.abilityDamage(kind, wave),
       M = this.mods;
     if (kind === 'meteor')
@@ -256,8 +256,7 @@ Object.assign(IsoGame.prototype, {
       if (!this.onRoad(e) || Math.hypot(e.x - x, e.y - y) > s.radius) continue;
       this.damageEnemy(e, s.dmg, 'nature', { direct: true, cast: 'bloom' });
       this.rootEnemy(e, s.rootMs);
-      if (s.poison)
-        this.asGift('wildGarden', () => this.applyPoison(e, s.poison, 3 + 0.5 * Math.max(1, this.wave), 5000));
+      if (s.poison) this.asGift('wildGarden', () => this.applyPoison(e, s.poison, 3 + 0.5 * this.depth(), 5000));
     }
     this.events.emit('td:ability', { kind: 'bloom', phase: 'impact', x, y, radius: s.radius, ms: s.rootMs });
     this.addShock(p.sx, p.sy, 0x8fd06a, Math.round(s.radius * TW * 0.5), 520);

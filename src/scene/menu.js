@@ -60,10 +60,10 @@ class IsoMenu extends Phaser.Scene {
       const low = LH < 500;
       const name = UI3.image(this, 'title', cx, low ? 54 : midY(106)).setDepth(3);
       if (low) name.setScale(name.scaleX * 0.72);
-      Object.assign(UI3.cells.title, { text: 'LANTERNHOLD', still: still || to === 'chart' });
+      Object.assign(UI3.cells.title, { text: 'LANTERNHOLD', still: still || !!to });
       if (!to) UI3.when('title', () => this.reveal(still ? 0 : 150));
       this.time.delayedCall(6000, () => {
-        if (!ChartUI.on) this.reveal(0);
+        if (!ChartUI.on && !VoyageUI.on) this.reveal(0);
       }); // a very slow start must not hide the menu
     }
     TitleUI.scene = this;
@@ -77,6 +77,9 @@ class IsoMenu extends Phaser.Scene {
     if (to === 'chart') {
       ChartUI.open({ sail, pick, thaw, mode, arrive: true });
       Shell.arrive(900);
+    } else if (to === 'voyage') {
+      VoyageUI.open();
+      Shell.arrive(900);
     }
   }
 
@@ -87,7 +90,7 @@ class IsoMenu extends Phaser.Scene {
   // The window changed size (boot.js): the same island, laid out again. The page's own screens follow by themselves.
   resized() {
     if (this.leaving) return;
-    if (ChartUI.on) {
+    if (ChartUI.on || VoyageUI.on) {
       this.stale = true;
       return;
     } // laid out again when the chart closes
@@ -158,7 +161,7 @@ class IsoMenu extends Phaser.Scene {
     if (!this.sky && !W3.on) this.sky = UIK.scrim(this, 'sky').setDepth(0);
     if (!this.letters2D.length && (!this.live || UI3.dead || !W3.on) && !this.leaving) {
       this.buildTitle('LANTERNHOLD', LW / 2, midY(112), 94, this.reduced());
-      if (!ChartUI.on) this.reveal(420);
+      if (!ChartUI.on && !VoyageUI.on) this.reveal(420);
     }
   }
 

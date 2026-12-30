@@ -681,20 +681,23 @@ globalThis.SettingsUI = (() => {
     if (!g || g.over) return null;
     const r = SagaLink.run(),
       isle = SagaLink.island(r.island),
+      sails = r.mode === 'voyage',
       last = isFinite(r.waves) ? ` of ${r.waves}` : '',
       mode =
-        { endless: 'Endless', daily: 'Daily island' }[r.mode] ||
+        { endless: 'Endless', daily: 'Daily island', voyage: 'Voyage' }[r.mode] ||
         SagaLink.difficulties(r.island).find((d) => d.id === r.difficulty).name;
     const leave = async (to, text) => {
       if (
         (g.wave > 0 || g.towers.length) &&
         !(await Shell.ask(
           text,
-          SagaLink.real() && (!g.waveActive || SagaLink.saved())
-            ? g.waveActive
-              ? `You can go back to just before wave ${g.wave}: choose Continue on the title.`
-              : 'Your run is kept. Choose Continue on the title to go on.'
-            : 'This run will be lost.',
+          sails
+            ? 'This fight begins again when you come back. Lives you have lost stay lost.'
+            : SagaLink.real() && (!g.waveActive || SagaLink.saved())
+              ? g.waveActive
+                ? `You can go back to just before wave ${g.wave}: choose Continue on the title.`
+                : 'Your run is kept. Choose Continue on the title to go on.'
+              : 'This run will be lost.',
           'Leave',
           'Stay',
         ))
@@ -702,7 +705,7 @@ globalThis.SettingsUI = (() => {
         return;
       Shell.closeAll();
       if (to === 'title') g.scene.start('IsoMenu');
-      else globalThis.ChartUI?.from(g);
+      else (sails ? VoyageUI : globalThis.ChartUI)?.from(g);
     };
     return Shell.open('pause', {
       title: 'Paused',
@@ -747,7 +750,7 @@ globalThis.SettingsUI = (() => {
                     (g.wave || g.towers.length) &&
                     !(await Shell.ask(
                       'Start over?',
-                      'The island begins again at the first wave.',
+                      `The island begins again at the first wave.${sails ? ' Lives you have lost stay lost.' : ''}`,
                       'Start over',
                       'Go on',
                     ))
@@ -762,7 +765,11 @@ globalThis.SettingsUI = (() => {
               h(
                 'div.row',
                 null,
-                btn('Sea chart', () => leave('chart', 'Go to the sea chart?'), { icon: 'map' }),
+                btn(
+                  sails ? 'Voyage' : 'Sea chart',
+                  () => leave('chart', sails ? 'Leave this fight?' : 'Go to the sea chart?'),
+                  { icon: 'map' },
+                ),
                 btn('Title', () => leave('title', 'Go back to the title?'), { icon: 'house' }),
               ),
             ),

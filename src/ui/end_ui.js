@@ -382,6 +382,7 @@ globalThis.EndUI = (() => {
     ability: ['spark', 'New ability'],
     endless: ['loop', 'Endless'],
     daily: ['sun', 'Now open'],
+    voyage: ['wheel', 'Now open'],
   };
   // lit: the stars have been shown already. said: a scene of a line or two for the board.
   function show(g, stats, fast, lit, said) {
@@ -712,6 +713,7 @@ Object.assign(IsoGame.prototype, {
   showEndScreen(s, now) {
     this.endArgs = s;
     if (Shell.resizing && this.endUp) return;
+    if (Run.mode === 'voyage') return globalThis.VoyageUI?.ended(this, s);
     this.showHint?.(null);
     if (!Shell.on || !this.time || !this.time.delayedCall) return;
     // The bursts or the dark play out; a press after a moment (not the click that was meant for the fight) cuts them short.

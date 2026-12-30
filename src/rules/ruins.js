@@ -172,7 +172,7 @@ Object.assign(IsoGame.prototype, {
     return Math.round(nodeCost(t.def, id) * k);
   },
   // The ballista: one heavy bolt at the foe with the most health left, wherever it is. Hidden foes are safe from it.
-  boltDamage(wave = this.wave) {
+  boltDamage(wave = this.depth()) {
     return 26 + 10 * Math.max(1, wave);
   },
   stepRuins(delta) {

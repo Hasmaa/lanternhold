@@ -299,7 +299,7 @@ globalThis.BOONS = [
         if (g.crownN % GIFT.crown !== 0) return;
         const e = g.strongestNear(null, 0);
         if (!e) return;
-        g.asGift('stormCrown', () => g.skyBolt(null, e, 80 + 30 * g.wave, 0.9, 500));
+        g.asGift('stormCrown', () => g.skyBolt(null, e, 80 + 30 * g.depth(), 0.9, 500));
         g.giftDid('stormCrown');
       },
     },
@@ -861,7 +861,7 @@ Object.assign(IsoGame.prototype, {
     this.listen('td:waveStart', (p) => this.runBoons('wave', p));
     this.listen('td:waveClear', (p) => {
       this.runBoons('clear', p);
-      if (!p.final && p.wave % (p.wave > 12 ? 6 : 3) === 0) this.offerBoons(); // past wave 12, each fallen boss leaves one
+      if (!p.final && !Waves.leg && p.wave % (p.wave > 12 ? 6 : 3) === 0) this.offerBoons(); // past wave 12, each fallen boss leaves one
     });
     this.listen('td:hit', (p) => this.creditHit(p));
     this.creditSavings();
@@ -1021,9 +1021,10 @@ Object.assign(IsoGame.prototype, {
   // second opens another way to play, and of three at most one only changes a number. What works well with a gift or an
   // upgrade the player has comes more often. Later offers hold more of the rare ones. The same seed, offer and towers give
   // the same cards.
-  drawBoons(n) {
+  // from: the gifts to draw from.
+  drawBoons(n, from = BOONS) {
     const rng = makeRng((this.mapSeed >>> 0 || 1) ^ (0x51ed270b + Math.imul(++this.offerN, 0x9e3779b1)));
-    let pool = BOONS.filter((b) => !b.old && (b.again || !this.hasBoon(b.id)) && (!b.need || b.need(this)));
+    let pool = from.filter((b) => !b.old && (b.again || !this.hasBoon(b.id)) && (!b.need || b.need(this)));
     const good = pool.filter((b) => !b.filler);
     if (good.length >= n) pool = good;
     const out = [],
