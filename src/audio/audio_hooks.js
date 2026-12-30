@@ -342,6 +342,17 @@
         st.eDue.set(e, (this.gameTime || 0) + ms);
       });
       this.listen('td:ruinHit', ({ e }) => S.cue('impact_arrow', posOpts(e.x, e.y, 2, { vel: 1 })));
+      // Wren (hero.js): the archers' own sounds, a little further back.
+      this.listen('td:heroShot', ({ h, melee, i }) => {
+        if (!melee && i < 3) S.cue('archer_shot', posOpts(h.x, h.y, -6, { when: this.audSoon(i * 0.05) }));
+      });
+      this.listen('td:heroHit', ({ e, melee }) =>
+        S.cue(melee ? 'impact_armor' : 'impact_arrow', posOpts(e.x, e.y, -8)),
+      );
+      this.listen('td:heroGo', () => S.cue('ui_click', { db: -7 }));
+      this.listen('td:heroLevel', ({ h }) => S.cue('rank', posOpts(h.x, h.y, -5)));
+      this.listen('td:heroDown', ({ h }) => S.cue('shield_break', posOpts(h.x, h.y, -5)));
+      this.listen('td:heroUp', ({ h }) => S.cue('heal', posOpts(h.x, h.y, -5)));
       this.listen('td:ability', this.audAbility);
       this.listen('td:bossSpawn', (p) => {
         const e = p && p.e;

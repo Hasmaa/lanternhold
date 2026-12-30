@@ -1644,7 +1644,8 @@
     };
     SIL.clear = new T.Color();
   }
-  const CELL = 64;
+  const CELL = 64,
+    NOBODY = [];
   let cells = new Uint8Array(0),
     runData = null;
   // Marks the cells round every figure and joins neighbours in a row. Each figure counts as a ball that holds every pose.
@@ -1658,6 +1659,19 @@
       cells = new Uint8Array(nx * ny);
       runData = null;
     } else cells.fill(0);
+    const mark = (r) => {
+      const x = ((v.x + 1) / 2) * w,
+        y = ((v.y + 1) / 2) * h,
+        x1 = Math.min(nx - 1, Math.floor((x + r) / CELL)),
+        y1 = Math.min(ny - 1, Math.floor((y + r) / CELL));
+      for (let b = Math.max(0, Math.floor((y - r) / CELL)); b <= y1; b++)
+        for (let a = Math.max(0, Math.floor((x - r) / CELL)); a <= x1; a++) cells[b * nx + a] = 1;
+    };
+    for (const f of W.figs || NOBODY) {
+      if (!f.sil.visible) continue;
+      v.copy(f.ball.center).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      mark(f.ball.radius * k + rim);
+    }
     for (const t in kinds) {
       const q = kinds[t],
         M = q.sil.instanceMatrix.array;
@@ -1681,13 +1695,7 @@
         )
           .applyMatrix4(cam.matrixWorldInverse)
           .applyMatrix4(cam.projectionMatrix);
-        const r = q.ball.radius * s * 1.5 * k + rim,
-          x = ((v.x + 1) / 2) * w,
-          y = ((v.y + 1) / 2) * h;
-        const x1 = Math.min(nx - 1, Math.floor((x + r) / CELL)),
-          y1 = Math.min(ny - 1, Math.floor((y + r) / CELL));
-        for (let b = Math.max(0, Math.floor((y - r) / CELL)); b <= y1; b++)
-          for (let a = Math.max(0, Math.floor((x - r) / CELL)); a <= x1; a++) cells[b * nx + a] = 1;
+        mark(q.ball.radius * s * 1.5 * k + rim);
       }
     }
     if (!runData) {
@@ -4590,6 +4598,11 @@
           k.mesh.instanceMatrix.needsUpdate = true;
           for (const nm of INST) k[nm].needsUpdate = true;
         }
+      }
+      // Figures of other files that want to be seen through cover too (W.figs: { sil, ball }, see hero3d.js).
+      for (const f of W.figs || NOBODY) {
+        if (f.sil.parent !== SIL.scene) SIL.scene.add(f.sil);
+        if (f.sil.visible && f.moves) SIL.on = true;
       }
       if (!quiet) {
         drawBits();

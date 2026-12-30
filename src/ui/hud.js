@@ -231,6 +231,7 @@ Object.assign(IsoGame.prototype, {
       this.buildTowerPanel();
       this.buildWaveUI?.();
       this.buildBoonRow?.();
+      this.buildHeroPanel?.();
       this.buildOverlay();
       this.buildHelp();
       this.buildSettings();
@@ -854,7 +855,7 @@ Object.assign(IsoGame.prototype, {
     const F = Math.max(54, fingerPx()),
       zone = this.add.zone(0, 0, Math.min(F, this.dock.pitch), F).setInteractive({ useHandCursor: true });
     box.add([back, pic, pie, ring, sec, cap.img, cap.text, zone]);
-    const cell = this.live3D(icon, 0, 0, [pic, ring, pie], box, 0, 1);
+    const cell = icon === 'fan' ? null : this.live3D(icon, 0, 0, [pic, ring, pie], box, 0, 1); // Wren's has no live model
     const st = { step: -1, s: '', max: 1, last: 0, armed: null };
     const size = (k, ms) => {
       if (this.tweens) this.tweens.add({ targets: box, scale: k, duration: ms, ease: 'Cubic.easeOut' });
@@ -862,7 +863,12 @@ Object.assign(IsoGame.prototype, {
     zone.on('pointerover', () => {
       if (cell) cell.hover = true;
       size(1.06, 110);
-      this.showHint(`${a.name}  [${key}]\n${a.text}\n${this.abilityFacts(a.id)}`, x, this.dock.y - 2, 60);
+      this.showHint(
+        `${a.name}  [${key}]\n${a.text}\n${a.facts ? a.facts() : this.abilityFacts(a.id)}`,
+        x,
+        a.id === 'fan' ? y - 27 : this.dock.y - 2,
+        60,
+      );
     });
     zone.on('pointerout', () => {
       if (cell) cell.hover = false;
@@ -892,11 +898,23 @@ Object.assign(IsoGame.prototype, {
           }
           st.step = step;
           pie.clear();
-          if (!ready && pie.visible)
-            pie
-              .fillStyle(0x0c0704, 0.68)
-              .slice(0, 0, R - 2.5, -Math.PI / 2 + (1 - step / 120) * Math.PI * 2, Math.PI * 1.5, false)
-              .fillPath();
+          if (!ready && pie.visible) {
+            // Triangles, because Phaser works out the shape of a slice again in every frame.
+            pie.fillStyle(0x0c0704, 0.68);
+            const n = Math.max(1, Math.ceil((step / 120) * 36)),
+              from = (1.5 - step / 60) * Math.PI,
+              at = (i) => from + ((1.5 * Math.PI - from) * i) / n,
+              r = R - 2.5;
+            for (let i = 0; i < n; i++)
+              pie.fillTriangle(
+                0,
+                0,
+                Math.cos(at(i)) * r,
+                Math.sin(at(i)) * r,
+                Math.cos(at(i + 1)) * r,
+                Math.sin(at(i + 1)) * r,
+              );
+          }
           pic.setAlpha(ready ? 1 : 0.55);
         }
         if (s !== st.s) {
@@ -975,6 +993,9 @@ Object.assign(IsoGame.prototype, {
     } else if (aim) {
       primary = handWords(ABILITY_UI.find((a) => a.id === aim).aim);
       secondary = byFinger() ? 'Tap its button again to cancel' : 'Right-click or Esc cancels';
+    } else if (this.heroSel) {
+      primary = handWords('Click where Wren should go');
+      secondary = byFinger() ? 'Tap Wren again to cancel' : 'Right-click sends Wren at any time';
     } else if (taught) {
       /* one voice at a time */
     } else if (this.building && !this.over) {
@@ -1235,6 +1256,7 @@ Object.assign(IsoGame.prototype, {
     this.stepTowerPanel(dt);
     this.stepWaveUI?.(dt);
     this.stepBoonUI?.(dt);
+    this.stepHeroUi?.();
     this.stepGoals?.();
     this.stepPictures();
     // Painting one large picture takes several ms. So a new window is dealt out over frames, and what is sure to come (gift
@@ -1363,7 +1385,11 @@ Object.assign(IsoGame.prototype, {
         p.tick ||
         !(p.dealt > 0) ||
         !p.e ||
-        !(p.crit || (this.selTower && p.src === this.selTower) || (!p.src && p.dealt >= 10))
+        !(
+          p.crit ||
+          (this.selTower && p.src === this.selTower) ||
+          (!p.src && p.dealt >= 10 && (!this.heroStrikes || this.heroSel))
+        )
       )
         return;
       const e = p.e,

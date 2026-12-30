@@ -626,6 +626,7 @@ Object.assign(IsoGame.prototype, {
     this.stepHealers();
     this.stepTowers(delta);
     this.stepRuins(delta); // ruins.js: the old ballista
+    this.stepHero?.(delta); // hero.js: Wren
     this.stepKills();
     this.stepDying();
     this.stepWaveEnd();

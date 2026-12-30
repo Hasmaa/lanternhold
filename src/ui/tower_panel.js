@@ -729,7 +729,7 @@ Object.assign(IsoGame.prototype, {
     for (const o of this.towers) if (o !== t) soft.push(Object.assign(body(o), { k: 0.35 }));
     p.hard = hard;
     if (LH < 600 && this.uiRects.dials) soft.push(Object.assign({}, this.uiRects.dials, { k: 60 }));
-    for (const n of ['boons', 'boss', 'foe'])
+    for (const n of ['boons', 'boss', 'foe', 'hero'])
       if (this.uiRects[n])
         soft.push(
           Object.assign(

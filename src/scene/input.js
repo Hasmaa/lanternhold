@@ -132,11 +132,13 @@ Object.assign(IsoGame.prototype, {
       else if (tower) {
         this.sellOffer = { t: tower, until: this.time.now + 2500 };
         this.showMsg(`Right-click again to sell for ${this.saleValue(tower)} gold`, 2400);
-      } else this.selTower = null;
+      } else if (this.selTower) this.selTower = null;
+      else this.heroOrder?.(g.x, g.y); // nothing in hand: Wren goes there (src/ui/hero_ui.js)
       this.refreshHud();
       this.refreshPanel();
       return;
     }
+    if (!aiming && !this.building && this.heroPress?.(p, w, g)) return;
     if (!inside) {
       pan(
         p.event
@@ -213,6 +215,10 @@ Object.assign(IsoGame.prototype, {
       this.refreshHud();
       return;
     }
+    if (this.heroSel && !tower) {
+      this.heroOrder(c + 0.5, r + 0.5); // from the tile cursor
+      return;
+    }
     if (tower && this.cutRoots(tower)) return;
     // Merging takes two clicks on the neighbour: the first selects it and offers the merge, the second does it.
     const offer = this.mergeOffer;
@@ -267,6 +273,10 @@ Object.assign(IsoGame.prototype, {
     }
     const s = this.panState;
     if (s && s.p !== p && s.p.isDown) return; // the finger that began the drag leads it
+    if (this.heroPull && this.heroPull.p === p && p.isDown) {
+      this.heroDrag(p);
+      return;
+    }
     if (s && p.isDown) {
       if (!s.moved && Math.hypot(p.x - s.x0, p.y - s.y0) < (p.wasTouch ? (TAP_SLIP * PX) / Shell.u : DRAG_PX * PX))
         return;
@@ -328,6 +338,7 @@ Object.assign(IsoGame.prototype, {
         };
       return;
     }
+    if (this.heroRelease?.(p, over)) return;
     const s = this.panState;
     if (s && s.p !== p) return;
     this.panState = null;

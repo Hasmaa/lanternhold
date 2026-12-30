@@ -889,6 +889,7 @@
       left: left || null,
       end: { hist: g.endHist, gone: g.endGone, leaks: g.endLeaks }, // what the end board tells (end_ui.js)
       saga: S.keep,
+      hero: g.heroSave?.() || null,
       towers: g.towers.map((t) => ({
         k: t.key,
         c: t.c,
@@ -982,6 +983,7 @@
       console.error(err);
     }
     delete g.showMsg;
+    g.heroBack?.(s.hero);
     g.refreshBuffs?.();
     if (g.hasBoon?.('oldGuard')) g.crownChampion(); // the towers and their kills came after the gift
     g.selTower = null;

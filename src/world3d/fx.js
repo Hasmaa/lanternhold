@@ -1433,6 +1433,7 @@ W3.register(
       o.z = o.y - m.sy;
       return o;
     }
+    const WREN = { key: 'archer', nodes: ['R'], x: 0, y: 0, eff: {} };
     const HEAVY = { key: 'archer', nodes: ['R', 'A2'], x: 0, y: 0, eff: {} };
     // One projectile. shot is its record from td:shot: a shot that does not follow its target ends at (tx, ty) on the ground.
     // from: { x, y, z } where it starts, when the tower's muzzle is not the place; big: how much larger the missile is drawn.
@@ -4202,6 +4203,10 @@ W3.register(
       // The old ballista's bolt (ruins.js): a heavy arrow from a map point to a foe.
       bolt3(x, y, z, e, ms, gold) {
         launch(HEAVY, e, 0, ms, gold ? { crit: true } : null, { x, y: y + 6, z: z + 6 }, 2.3);
+      },
+      // One of Wren's arrows (hero3d.js), the i-th of a fan.
+      arrow3(x, y, z, e, ms, i) {
+        launch(WREN, e, i, ms, null, { x, y, z }, 1.15);
       },
       shatter,
       lump,

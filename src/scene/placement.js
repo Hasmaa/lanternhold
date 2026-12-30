@@ -166,6 +166,10 @@ Object.assign(IsoGame.prototype, {
       this.refreshHud();
       return;
     }
+    if (this.heroSel) {
+      this.heroPick(false);
+      return;
+    }
     if (this.keyTile) {
       this.keyTile = null;
       this.hover = null;
@@ -436,8 +440,9 @@ Object.assign(IsoGame.prototype, {
       ug.lineStyle(6, UI.gold, 0.2).strokeEllipse(q.sx, q.sy, 48 + k, 24 + k / 2, 32);
       ug.lineStyle(2.25, UI.gold, 1).strokeEllipse(q.sx, q.sy, 48 + k, 24 + k / 2, 32);
     }
+    const wren = this.heroMarks?.(ug); // where Wren stands and would go (src/ui/hero_ui.js)
     let info = null,
-      road = sel ? { x: sel.x, y: sel.y, r: sel.eff.range, color: sel.def.color } : null,
+      road = wren || (sel ? { x: sel.x, y: sel.y, r: sel.eff.range, color: sel.def.color } : null),
       links = sel
         ? this.beaconLinks(sel.x, sel.y, sel.key, sel.eff.reach || sel.eff.range).concat(this.matesOf(sel).links)
         : null;

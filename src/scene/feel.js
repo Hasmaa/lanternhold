@@ -22,6 +22,7 @@ const POKE_SOUND = {
   duck: ['fall_slime', -10, 10],
   bird: ['wing_beat', -3, 7],
   boat: ['chart_sail', -2, 2],
+  folk: ['card_hover', -2, 3],
 };
 
 Object.assign(IsoGame.prototype, {
@@ -47,7 +48,7 @@ Object.assign(IsoGame.prototype, {
         this.spawnCoins(sx, sy - 18, 40); // many coins to look at, no more gold
         Sfx.cue?.('upgrade', { db: -8, cat: 'ui' });
       }
-      if (!src && F.spell && this.gameTime - F.spell.at < (F.spell.open ? 260 : 2000)) F.spell.n++;
+      if (!src && !e.byWren && F.spell && this.gameTime - F.spell.at < (F.spell.open ? 260 : 2000)) F.spell.n++;
     });
     this.listen('td:leak', ({ cost }) => {
       const now = this.time.now,

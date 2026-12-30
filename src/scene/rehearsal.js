@@ -26,7 +26,14 @@ class HudRehearsal extends IsoGame {
       panel = () => this.buildPanel();
     this.parts = dock
       ? [...cards, panel]
-      : [...cards, () => this.buildHud(), panel, () => this.buildTowerPanel(), () => this.buildSpeedControls()];
+      : [
+          ...cards,
+          () => this.buildHud(),
+          panel,
+          () => this.buildHeroPanel(),
+          () => this.buildTowerPanel(),
+          () => this.buildSpeedControls(),
+        ];
     this.whole = !dock;
     this.pause = dock ? 1 : 5; // pictures between two parts
     this.rest = 0;

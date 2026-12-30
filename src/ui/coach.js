@@ -126,6 +126,14 @@ globalThis.TDCoach = (() => {
       at: (g) => (g.hover ? spot(Shell.at(g.hover.c + 0.5, g.hover.r + 0.5), 52 * Shell.u) : null),
     },
     {
+      id: 'wren',
+      text: 'You can move Wren. Click Wren, then the place to go to. On the road, Wren stops one foe at a time.',
+      done: ['td:heroGo'],
+      ack: true,
+      when: (g) => g.wave >= 1 && !g.waveActive && !!g.heroUp?.(),
+      at: (g) => spot(Shell.at(g.hero.x, g.hero.y, 14), 54 * Shell.u),
+    },
+    {
       id: 'dare',
       text: 'Want more gold? Tick this, and a few extra foes with gold join the next wave. You get the gold when you kill them.',
       done: ['td:dare', 'td:waveStart'],

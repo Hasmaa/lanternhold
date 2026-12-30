@@ -239,6 +239,31 @@ Object.assign(IsoGame.prototype, {
     return !!(list && list.length) && this.takeBoon(this.likeliestBoon(list).id);
   },
 
+  // Wren meets the foe that has come furthest, a little ahead of it on the road, and goes back to the keep when hurt.
+  demoHero() {
+    const h = this.hero;
+    if (!h || !this.heroUp()) return;
+    if (this.heroFoes().length >= 3) this.heroFan();
+    if (h.way.length || h.foe) return;
+    if (h.hp < h.maxHp * 0.4) {
+      const at = this.heroHome();
+      if (Math.hypot(at.x - h.x, at.y - h.y) > 1) this.heroGo(at.x, at.y);
+      return;
+    }
+    let first = null,
+      least = 1e9;
+    for (const e of this.enemies) {
+      const left = this.laneOf(e).total - e.travel;
+      if (this.heroHolds(e) && left < least) {
+        least = left;
+        first = e;
+      }
+    }
+    if (!first) return;
+    const p = this.posAt(Math.min(this.laneOf(first).total - 2, first.travel + 1.6), first.lane);
+    if (Math.hypot(p.x - h.x, p.y - h.y) > 1.2) this.heroGo(p.x, p.y);
+  },
+
   demoTick(D) {
     if (!D.on || this.over || this.paused) return;
     if (this.choosing) {
@@ -255,7 +280,10 @@ Object.assign(IsoGame.prototype, {
     D.next = this.gameTime + DEMO.thinkMs;
     if (!this.waveActive) {
       if (this.wave < TOTAL_WAVES && this.gameTime - D.clearAt > DEMO.waveGapMs) this.startWave();
-    } else if (this.demoCast()) return;
+    } else {
+      this.demoHero();
+      if (this.demoCast()) return;
+    }
     // A fusion every third wave from wave 3 on: it saves up for it rather than building.
     if (this.wave >= 3 && this.towers.filter((t) => t.fused).length < Math.min(4, Math.floor(this.wave / 3))) {
       for (const a of this.towers)

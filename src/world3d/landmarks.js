@@ -1313,8 +1313,8 @@
         'totalEmissiveRadiance += pane * (1.15 + .12 * sin(uTime * 2.1 + vW3P.y) + 1.1 * uWin) * (1. - .92 * uFallen);',
     });
   }
-  // Guards and townsfolk, about 7 units tall, facing +x. Tinted per person.
-  function folkModel(guard) {
+  // Guards, about 7 units tall, facing +x. Tinted per person. (The other people of the keep are in villagers.js.)
+  function guardModel() {
     const g = new T.Group(),
       skin = W.mat(0xf0c0a0, 0.8),
       dark = W.mat(0x4a3428, 0.9),
@@ -1323,18 +1323,12 @@
     for (const s of [-1, 1]) add(g, cyl(0.42, 0.5, 2, 5), dark, 0, 1, s * 0.55);
     add(g, cyl(0.8, 1.35, 3, 8), coat, 0, 3.2, 0);
     add(g, new T.SphereGeometry(1.15, 9, 7), skin, 0.1, 5.6, 0);
-    for (const s of [-1, 1])
-      add(g, cyl(0.35, 0.35, 2.2, 5), coat, 0.3, 3.6, s * 1.25, 0, 0, s > 0 && guard ? 0.9 : 0.3);
-    if (guard) {
-      add(g, new T.SphereGeometry(1.3, 9, 5, 0, 6.283, 0, 1.6), steel, 0, 5.9, 0);
-      add(g, new T.ConeGeometry(0.3, 1.2, 5), kit().gold, 0, 7.6, 0);
-      add(g, cyl(0.16, 0.16, 9.4, 5), dark, 1.3, 4.7, 1.5);
-      add(g, new T.ConeGeometry(0.5, 1.7, 4), steel, 1.3, 10, 1.5);
-      add(g, block(0.4, 2.8, 2.2, 0.2), kit().bloom, 1, 3.3, -1.5);
-    } else {
-      add(g, new T.ConeGeometry(1.25, 1.6, 8), dark, 0, 6.9, 0);
-      add(g, new T.SphereGeometry(0.7, 6, 5), W.mat(0xc89a5a, 0.9), 0.9, 3.1, 0.9);
-    }
+    for (const s of [-1, 1]) add(g, cyl(0.35, 0.35, 2.2, 5), coat, 0.3, 3.6, s * 1.25, 0, 0, s > 0 ? 0.9 : 0.3);
+    add(g, new T.SphereGeometry(1.3, 9, 5, 0, 6.283, 0, 1.6), steel, 0, 5.9, 0);
+    add(g, new T.ConeGeometry(0.3, 1.2, 5), kit().gold, 0, 7.6, 0);
+    add(g, cyl(0.16, 0.16, 9.4, 5), dark, 1.3, 4.7, 1.5);
+    add(g, new T.ConeGeometry(0.5, 1.7, 4), steel, 1.3, 10, 1.5);
+    add(g, block(0.4, 2.8, 2.2, 0.2), kit().bloom, 1, 3.3, -1.5);
     return bake(g);
   }
   function ivyModel(where) {
@@ -1475,25 +1469,16 @@
   const GUARDS = [
     [-13.4, 17.6, -13.4, 17.6, 0, 1],
     [12.4, 21, 12.4, 21, 0, 1],
-    [-11, 9.4, 7, 9.4, TOP + 1, 13],
+    [-11, 6.6, 7, 6.6, TOP + 1, 13],
     [11.4, 6, 11.4, -4.4, TOP + 1, 9],
-    [6, 9.4, -9, 9.4, TOP + 1, 17],
+    [6, 7.4, -9, 7.4, TOP + 1, 17],
     [14.6, -4.9, 16.6, -14, 58.4, 8],
     [3.6, -4, 14.4, -4.8, 58.4, 10],
-  ];
-  const FOLK = [
-    { c: 0x4a78b8, x: 4, z: 17.4, r: 3.4, w: 0.32 },
-    { c: 0xd8a040, x: -4, z: 21, r: 4.6, w: -0.24 },
-    { c: 0x6a9a50, x: 17.4, z: 19, r: 2.2, w: 0.4 },
-    { c: 0xc05a7a, x: 0, z: 18.6, r: 6.2, w: 0.18 },
   ];
   function stepPeople(time, dt, game) {
     const d = S.dummy,
       win = Math.max(uKeep.uWin.value, W.feel ? W.feel.keep : 0), // the last wave is won, or a wave was perfect
       gone = uKeep.uFallen.value > 0.4;
-    S.alarm =
-      (S.alarm || 0) +
-      ((game.waveActive && !game.isW3Menu && win < 0.1 ? 1 : 0) - (S.alarm || 0)) * (1 - Math.exp(-dt * 0.9));
     GUARDS.forEach(([x0, z0, x1, z1, y, secs], i) => {
       const L = Math.hypot(x1 - x0, z1 - z0),
         c = (time / secs + i * 0.37) % 2,
@@ -1518,31 +1503,7 @@
       d.updateMatrix();
       S.guards.setMatrixAt(i, d.matrix);
     });
-    FOLK.forEach((p, i) => {
-      // they stroll in the forecourt, and hurry in under the arch when a wave begins
-      const a = time * p.w + i * 1.9,
-        h = W.smooth(0.1 + i * 0.1, 0.6 + i * 0.1, S.alarm),
-        x = p.x + Math.cos(a) * p.r,
-        z = p.z + Math.sin(a) * p.r * 0.5,
-        tx = 6 - i * 2,
-        tz = -4,
-        run = h > 0.02 && h < 0.98,
-        s = Math.sign(p.w);
-      d.position.set(
-        x + (tx - x) * h,
-        win > 0.3 ? Math.abs(Math.sin(time * 6 + i * 2)) * 2.6 : Math.abs(Math.sin(time * (run ? 11 : 6) + i)) * 0.4,
-        z + (tz - z) * h,
-      );
-      d.rotation.set(
-        0,
-        run ? Math.PI / 2 : win > 0.3 ? -Math.PI / 4 : Math.atan2(-Math.cos(a) * 0.5 * s, -Math.sin(a) * s),
-        0,
-      );
-      d.scale.setScalar(gone || h > 0.985 ? 0.0001 : 0.8);
-      d.updateMatrix();
-      S.folk.setMatrixAt(i, d.matrix);
-    });
-    S.guards.instanceMatrix.needsUpdate = S.folk.instanceMatrix.needsUpdate = true;
+    S.guards.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- lamp post ----------
@@ -2869,25 +2830,19 @@
         o.userData.side = k.side;
         return o;
       });
-      const crew = (guard, n) => {
-        const o = new T.InstancedMesh(
-          folkModel(guard),
-          W.mergedMat({
-            key: 'lm-folk',
-            vert: '\n#ifdef USE_INSTANCING_COLOR\nif (aSurf.w > .5) vColor.rgb = color.rgb;\n#endif\n',
-          }),
-          n,
-        );
-        o.castShadow = true;
-        o.frustumCulled = false;
-        S.keep.add(o);
-        return o;
-      };
-      S.guards = crew(true, GUARDS.length);
-      S.folk = crew(false, FOLK.length);
+      S.guards = new T.InstancedMesh(
+        guardModel(),
+        W.mergedMat({
+          key: 'lm-folk',
+          vert: '\n#ifdef USE_INSTANCING_COLOR\nif (aSurf.w > .5) vColor.rgb = color.rgb;\n#endif\n',
+        }),
+        GUARDS.length,
+      );
+      S.guards.castShadow = true;
+      S.guards.frustumCulled = false;
+      S.keep.add(S.guards);
       const tint = new T.Color();
       GUARDS.forEach((_, i) => S.guards.setColorAt(i, tint.set(0xb83238)));
-      FOLK.forEach((f, i) => S.folk.setColorAt(i, tint.set(f.c)));
       S.glory = glory();
       S.keep.add(S.glory);
 
