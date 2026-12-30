@@ -573,10 +573,12 @@ Object.assign(IsoGame.prototype, {
       pic: put(this.add.image(0, Y + 14, UIK.medal(this, icon, 17, tone)).setScale(1 / (1.5 * PX))).setVisible(false),
     }));
     const hp = put(UIK.text(this, X + W - 14, Y + 14, '', 12, { bold: true, color: UI.sub, origin: [1, 0.5] }));
-    const g = put(this.add.graphics()),
+    const g = UIK.meter(this),
       cast = put(UIK.text(this, X + 14, Y + H + 13, '', 13, { bold: true, color: '#ffe0c0', origin: [0, 0.5] })),
       castBack = UIK.wood(this, X, Y + H + 1, W, 27, 9, { rivets: false, rim: 0xd8683a }, 0).setVisible(false),
-      cg = put(this.add.graphics());
+      cg = UIK.meter(this);
+    put(g.box);
+    put(cg.box);
     box.addAt(castBack, 0);
     box.bringToTop && box.bringToTop(cast);
     let ticks = B ? B.phases.slice(1).map((p) => p.at) : [];
@@ -645,21 +647,20 @@ Object.assign(IsoGame.prototype, {
     const key = [Math.round(w * k), Math.round(w * b.shown), Math.round(w * sh), Math.ceil(b.flash * 8)].join();
     if (key !== b.key) {
       b.key = key;
-      const g = b.g.clear();
-      g.fillStyle(0x0c0704, 0.85).fillRoundedRect(x, y, w, 11, 5);
-      if (b.shown > k) g.fillStyle(0xffe0a0, 0.75).fillRoundedRect(x, y, Math.max(8, w * b.shown), 11, 5);
+      const g = b.g.clear().pill(x, y, w, 11, 0x0c0704, 0.85);
+      if (b.shown > k) g.pill(x, y, Math.max(8, w * b.shown), 11, 0xffe0a0, 0.75);
       if (k > 0)
-        g.fillStyle(0xb5301f, 1)
-          .fillRoundedRect(x, y, Math.max(8, w * k), 11, 5)
-          .fillStyle(0xff8a5a, 0.75)
-          .fillRoundedRect(x + 2, y + 1.5, Math.max(4, w * k - 4), 3, 1.5);
-      if (sh > 0) g.fillStyle(0x7fc0ff, 0.95).fillRoundedRect(x, y + 8, Math.max(4, w * sh), 3, 1.5);
-      if (b.flash > 0) g.fillStyle(0xffffff, b.flash * 0.6).fillRoundedRect(x, y, w, 11, 5);
+        g.pill(x, y, Math.max(8, w * k), 11, 0xb5301f).pill(x + 2, y + 1.5, Math.max(4, w * k - 4), 3, 0xff8a5a, 0.75);
+      if (sh > 0) g.pill(x, y + 8, Math.max(4, w * sh), 3, 0x7fc0ff, 0.95);
+      if (b.flash > 0) g.pill(x, y, w, 11, 0xffffff, b.flash * 0.6);
       for (const t of b.ticks)
-        g.fillStyle(0x1a0d05, 1)
-          .fillRect(x + w * t - 1.5, y - 2, 3, 15)
-          .fillStyle(k <= t ? 0x9c8e70 : 0xffd36a, 1)
-          .fillRect(x + w * t - 0.75, y - 2, 1.5, 15);
+        g.flat(x + w * t - 1.5, y - 2, 3, 15, 0x1a0d05).flat(
+          x + w * t - 0.75,
+          y - 2,
+          1.5,
+          15,
+          k <= t ? 0x9c8e70 : 0xffd36a,
+        );
       const s = b.note || Math.ceil(k * 100) + '%';
       if (b.pc !== s) {
         b.pc = s;
@@ -708,10 +709,8 @@ Object.assign(IsoGame.prototype, {
         b.cw = cw;
         b.cg
           .clear()
-          .fillStyle(0x0c0704, 0.7)
-          .fillRoundedRect(b.X + 10, b.Y + b.h + 24, b.W - 20, 2.5, 1.2)
-          .fillStyle(open ? 0xffd34d : 0xff9a4a, 1)
-          .fillRoundedRect(b.X + 10, b.Y + b.h + 24, Math.max(3, cw), 2.5, 1.2);
+          .pill(b.X + 10, b.Y + b.h + 24, b.W - 20, 2.5, 0x0c0704, 0.7)
+          .pill(b.X + 10, b.Y + b.h + 24, Math.max(3, cw), 2.5, open ? 0xffd34d : 0xff9a4a);
       }
     }
   },

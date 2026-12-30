@@ -913,6 +913,63 @@
       PX * 1.5,
     );
 
+  // ---------- meters ----------
+  // Bars that change nearly every frame, made of one stretched picture of a pill. (A Graphics would cut its rounded shapes
+  // into triangles again for every picture: about 50 MB of garbage a second for one meter.)
+  // clear(), then pill() and flat() from back to front; flat ones always lie on top. box is the game object.
+  const PILL = 12;
+  UIK.meter = (scene) => {
+    const key = bake(
+        scene,
+        'uipill',
+        PILL * 2 + 4,
+        PILL,
+        (x) => {
+          x.fillStyle = '#ffffff';
+          rr(x, 0, 0, PILL * 2 + 4, PILL, PILL / 2);
+          x.fill();
+        },
+        PX,
+      ),
+      cap = Math.round(PILL * PX),
+      box = scene.add.container(0, 0),
+      pills = [],
+      flats = [];
+    let np = 0,
+      nf = 0;
+    return {
+      box,
+      clear() {
+        for (const o of pills) o.setVisible(false);
+        for (const o of flats) o.setVisible(false);
+        np = nf = 0;
+        return this;
+      },
+      pill(x, y, w, h, color, alpha = 1) {
+        let o = pills[np];
+        if (!o) {
+          o = pills[np] = scene.add.nineslice(0, 0, key, null, cap * 2, cap, cap, cap).setOrigin(0, 0);
+          box.addAt(o, np);
+        }
+        np++;
+        const k = h / cap; // two caps are the least it can show
+        o.setPosition(x, y)
+          .setScale(k)
+          .setSize(Math.max(w / k, cap * 2), cap);
+        if (w < 2 * h) o.setScale(w / (cap * 2), k);
+        o.setTint(color).setAlpha(alpha).setVisible(true);
+        return this;
+      },
+      flat(x, y, w, h, color, alpha = 1) {
+        const o = flats[nf] || (flats[nf] = scene.add.image(0, 0, '__WHITE').setOrigin(0, 0));
+        if (!o.parentContainer) box.add(o);
+        nf++;
+        o.setPosition(x, y).setDisplaySize(w, h).setTint(color).setAlpha(alpha).setVisible(true);
+        return this;
+      },
+    };
+  };
+
   // ---------- numbers ----------
   // Damage numbers are sprites of one painted alphabet (a bitmap font), so a new number costs no text painting at all.
   const CHARS = '0123456789+-.k!%× ';

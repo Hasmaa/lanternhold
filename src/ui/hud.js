@@ -1176,10 +1176,11 @@ Object.assign(IsoGame.prototype, {
   // The thin meter in the wave button: how much of the wave is down, or how long the early-call bonus still lasts.
   drawWaveBar(left, early) {
     if (!this.waveBar) {
-      this.waveBar = this.add.graphics().setDepth(663);
+      this.waveMeter = UIK.meter(this);
+      this.waveBar = this.waveMeter.box.setDepth(663);
       this.barKey = '';
     }
-    const g = this.waveBar,
+    const g = this.waveMeter,
       b = this.btnWave,
       mode = this.waveActive ? (this.canCall() ? 0 : 1) : early > 0 ? 2 : 0;
     if (!mode) {
@@ -1211,16 +1212,13 @@ Object.assign(IsoGame.prototype, {
     this.barKey = key;
     g.clear();
     if (mode === 2) {
-      g.fillStyle(0x5a340a, 0.3).fillRoundedRect(x, y, w, 3, 1.5);
-      if (px > 2) g.fillStyle(0x7a3f08, 0.95).fillRoundedRect(x, y, px, 3, 1.5);
+      g.pill(x, y, w, 3, 0x5a340a, 0.3);
+      if (px > 2) g.pill(x, y, px, 3, 0x7a3f08, 0.95);
       return;
     }
-    g.fillStyle(0x0b0704, 0.65).fillRoundedRect(x, y, w, 6, 3);
+    g.pill(x, y, w, 6, 0x0b0704, 0.65);
     if (k > 0.01)
-      g.fillStyle(0xf2a52c, 1)
-        .fillRoundedRect(x, y, Math.max(6, px), 6, 3)
-        .fillStyle(0xffe08a, 0.9)
-        .fillRoundedRect(x + 1.5, y + 1, Math.max(3, px - 3), 1.8, 0.9);
+      g.pill(x, y, Math.max(6, px), 6, 0xf2a52c).pill(x + 1.5, y + 1, Math.max(3, px - 3), 1.8, 0xffe08a, 0.9);
   },
 
   // Pushes this frame's state to the HUD. Runs last in update(), in real time.
