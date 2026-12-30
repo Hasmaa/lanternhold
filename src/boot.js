@@ -57,6 +57,7 @@ function flatCanvas() {
 
 function bootGame() {
   Trouble.guard(Phaser.Game && Phaser.Game.prototype, 'step');
+  if (!W3.on && !/[?&]w3=0/.test(location.search)) return Trouble.no3D(); // the flat drawing has no island any more
   computeLayout();
   PX = screenScale();
   Shell.fit();

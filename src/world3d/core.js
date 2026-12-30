@@ -2937,7 +2937,8 @@ globalThis.W3 = (() => {
     initPromise.catch((e) => {
       W.on = false;
       if (W.el) W.el.remove();
-      console.warn('W3: live 3D world unavailable, using the 2D drawing', e);
+      console.warn('W3: live 3D world unavailable', e);
+      Trouble.no3D(e);
       if (onFail) onFail();
     });
   };

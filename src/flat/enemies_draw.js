@@ -1,38 +1,9 @@
-// Enemy drawing: baked 3D figures, sprite keys and per-frame enemy rendering.
+// Enemy drawing for tests that run without the 3D world.
 // Part of the IsoGame scene: these methods are added to IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
 
 Object.assign(IsoGame.prototype, {
   // ---------- simulation ----------
-  loadEnemySprites() {
-    if (typeof this.textures.addBase64 !== 'function') return;
-    if (typeof ENEMY_SPRITE_DATA !== 'undefined') {
-      for (const k of Object.keys(ENEMY_SPRITE_DATA)) {
-        if (!this.textures.exists('en_' + k)) this.textures.addBase64('en_' + k, ENEMY_SPRITE_DATA[k]);
-      }
-    }
-    if (typeof TOWER_SPRITE_DATA !== 'undefined') {
-      for (const k of Object.keys(TOWER_SPRITE_DATA)) {
-        if (!this.textures.exists('tw_' + k)) this.textures.addBase64('tw_' + k, TOWER_SPRITE_DATA[k]);
-      }
-    }
-  },
-
-  // The texture key for an enemy's sprite, or null while the art is not ready (the drawn blob is used instead).
-  enemySpriteKey(e, frame = 0) {
-    // The baked 3D figure (enemy_render.js) when it is ready; frame 0 or 1 is the walk pose; otherwise the PixelLab sprite.
-    if (typeof EnemyRender !== 'undefined' && this.textures && typeof this.textures.addCanvas === 'function') {
-      const f = frame & 1;
-      const key = 'en3d_' + e.type + '_' + f;
-      const cv = EnemyRender.readyFrame ? EnemyRender.readyFrame(e.type, f) : EnemyRender.ready(e.type);
-      if (cv && !this.textures.exists(key)) this.textures.addCanvas(key, cv);
-      if (cv && this.textures.exists(key)) return key;
-    }
-    const k = e.type === 'tank' ? 'grunt' : e.type;
-    const key = 'en_' + k;
-    return this.textures && typeof this.textures.exists === 'function' && this.textures.exists(key) ? key : null;
-  },
-
   drawEnemy(e, time) {
     if (e.deadAt !== undefined) {
       // death: rise, flatten and fade out
@@ -61,24 +32,7 @@ Object.assign(IsoGame.prototype, {
     if (isBoss) g.fillStyle(0xff3b2e, 0.12 + 0.06 * Math.sin(time * 3)).fillCircle(p.sx, cy, r * 2.1);
     // Shadow, squashed a little on each step.
     this.shadowBlob(g, p.sx + r * 0.6, p.sy + 1, r * 1.25 * (1 - bob * 0.02), r * 0.45, 0.3 - bob * 0.03);
-    const sk = this.enemySpriteKey(e, Math.sin(phase) >= 0 ? 0 : 1); // walk pose swaps with each leg swing
-    if (sk) {
-      // The PixelLab sprite replaces the blob: it bobs with the step, faces the walking direction and fades with the death.
-      if (!e.spr) e.spr = this.add.image(0, 0, sk).setOrigin(0.5, 1);
-      const spr = e.spr;
-      if (spr.texture.key !== sk) spr.setTexture(sk);
-      const dk2 = e.deadAt !== undefined ? Math.min(1, (this.gameTime - e.deadAt) / DEATH_MS) : 0;
-      spr.setTint(e.type === 'tank' && sk === 'en_grunt' ? 0x9a6ac0 : 0xffffff); // the 3D tank is baked purple already
-      // Most PixelLab art faces right; the red goblin (grunt and tank art) is drawn facing left, so it mirrors.
-      const goblin = e.type === 'grunt' || e.type === 'tank';
-      spr.setFlipX(goblin ? e.face > 0 : e.face < 0);
-      spr.setScale((ENEMY_SPRITE_H[e.type === 'tank' ? 'tank' : e.type] * look.sc) / spr.height);
-      spr
-        .setPosition(p.sx, p.sy + 3 - bob * 0.8 - dk2 * 14)
-        .setAlpha(1 - dk2)
-        .setDepth(e.x + e.y + 0.51);
-    }
-    if (!sk) {
+    {
       // Legs swing in opposite directions, with a dark outline.
       const base = look.base;
       const leg = shade(base, -0.55);
@@ -125,7 +79,7 @@ Object.assign(IsoGame.prototype, {
     // Hit flash: a short overlay tinted with the tower that hit it. Burn ticks do not flash.
     const flashK = e.flashAt !== undefined ? 1 - (this.gameTime - e.flashAt) / 110 : 0;
     if (flashK > 0) g.fillStyle(e.flashTint || 0xffffff, 0.75 * flashK).fillCircle(p.sx, cy, r + 0.5);
-    if (!sk) {
+    {
       // Eyes follow the walking direction and have a shine.
       const ex = e.face * r * 0.3;
       g.fillStyle(0xffffff, 1)

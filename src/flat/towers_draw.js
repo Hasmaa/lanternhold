@@ -1,63 +1,8 @@
-// Tower drawing: baked 3D bodies, pixel sprites, the 2D art and animated overlays.
+// Tower drawing for tests that run without the 3D world.
 // Part of the IsoGame scene: these methods are added to IsoGame.prototype (see src/scene/iso.js for the class and its core loop).
 'use strict';
 
 Object.assign(IsoGame.prototype, {
-  // Registers the baked canvases as textures. Towers switch to them from the next frame.
-  enableBakedTowers() {
-    for (const type of TowerRender.TYPES) {
-      for (const tier of TowerRender.TIERS) {
-        const cv = TowerRender.ready(type, tier);
-        const key = 'tower_' + type + '_' + tier;
-        if (cv && !this.textures.exists(key)) this.textures.addCanvas(key, cv);
-      }
-    }
-    this.bakedOn = true;
-    TowerRender.useBaked = towerLook !== '2d';
-  },
-
-  // The baked body sits under the tower's Graphics overlay and follows the same grow, squash and recoil transform.
-  pixelTowerKey(t) {
-    const key = 'tw_' + t.key + '_' + (t.nodes.length ? 't1' : 't0');
-    return this.textures && typeof this.textures.exists === 'function' && this.textures.exists(key) ? key : null;
-  },
-
-  placeBaked(t, p, sx, sy) {
-    const pk = towerLook === 'pixel' && this.bakedOn ? this.pixelTowerKey(t) : null;
-    if (pk) {
-      // Pixel look: the sprite stands on the slab, grows and squashes about its base, and hides the baked body.
-      if (t.img) t.img.setVisible(false);
-      if (!t.pimg) t.pimg = this.add.image(0, 0, pk).setOrigin(0.5, 1);
-      if (t.pimg.texture.key !== pk) t.pimg.setTexture(pk);
-      const k = TOWER_PIX_H / t.pimg.height;
-      t.pimg
-        .setPosition(p.sx, p.sy + 8)
-        .setScale(sx * k, sy * k)
-        .setDepth(t.x + t.y + 0.4)
-        .setVisible(true);
-      return;
-    }
-    if (t.pimg) t.pimg.setVisible(false);
-    if (!this.bakedOn || towerLook === '2d' || typeof TowerRender === 'undefined') {
-      if (t.img) t.img.setVisible(false);
-      return;
-    }
-    const tier = TowerRender.keyOf(['R', 'A2', 'A3', 'B2', 'B3'].filter((id) => t.nodes.includes(id)));
-    if (!TowerRender.ready(t.key, tier)) {
-      if (t.img) t.img.setVisible(false);
-      return;
-    }
-    if (!t.img) t.img = this.add.image(0, 0, '').setOrigin(0, 0);
-    const key = 'tower_' + t.key + '_' + tier;
-    if (t.img.texture.key !== key) t.img.setTexture(key);
-    const ox = TowerRender.SPRITE.ox,
-      oy = TowerRender.SPRITE.oy;
-    // Sprite top-left in the tower's local space, then the same transform as t.gfx.
-    t.img.setPosition(p.sx * (1 - sx) + (p.sx - ox) * sx, p.sy * (1 - sy) + (p.sy - oy) * sy);
-    t.img.setScale(sx / TowerRender.SPRITE.scale, sy / TowerRender.SPRITE.scale);
-    t.img.setDepth(t.x + t.y + 0.4).setVisible(true);
-  },
-
   drawTower(t, time) {
     const g = t.gfx.clear();
     const p = proj(t.x, t.y);
@@ -76,7 +21,6 @@ Object.assign(IsoGame.prototype, {
       sy = grow * (1 - 0.1 * t.recoil - 0.06 * ant);
     t.gfx.setScale(sx, sy);
     t.gfx.setPosition(p.sx * (1 - sx), p.sy * (1 - sy));
-    this.placeBaked(t, p, sx, sy);
     this.drawTowerArt(g, p.sx, p.sy, t, time);
     if (t.merge) {
       // A merged tower wears its secondary element as a pulsing ring on the plinth.

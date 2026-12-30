@@ -2,6 +2,7 @@
 //   GAME.version                the number shown under Settings, Game and in the message below
 //   Trouble.guard(proto, name)  one broken frame is written to the console and the game goes on; Phaser alone would stop for good.
 //                               When every frame breaks for a while, the player gets a message.
+//   Trouble.no3D(error)         the 3D world cannot start: without it there is no island to play on
 //   Trouble.show(text, error)   the message: what happened, a button to load again, and the details for whoever fixes it
 'use strict';
 
@@ -48,6 +49,11 @@ globalThis.Trouble = (() => {
     document.body.append(box);
     again.focus();
   }
+  const no3D = (error) =>
+    show(
+      'This browser cannot draw 3D graphics, and the game needs them. Turn on hardware acceleration in the settings of the browser, or try another browser.',
+      error,
+    );
   function guard(proto, name) {
     const own = proto && proto[name];
     if (!own) return;
@@ -85,5 +91,5 @@ globalThis.Trouble = (() => {
       if (first && !(globalThis.Shell && Shell.top()) && !(globalThis.W3 && W3.shown)) show(LOAD);
     }, 15000);
   }
-  return { show, guard };
+  return { show, no3D, guard };
 })();

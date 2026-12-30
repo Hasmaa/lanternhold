@@ -192,7 +192,7 @@ Object.assign(IsoGame.prototype, {
     this.bakeGround(ground, bake);
     for (const key of Object.keys(BLOCKS)) {
       const [c, r] = key.split(',').map(Number);
-      if (BLOCKS[key] === 'rock') this.mapObjs.push(this.buildProp('rock', c, r)); // [3D PROPS] tagged for refreshProps3D
+      if (BLOCKS[key] === 'rock') this.mapObjs.push(this.buildProp('rock', c, r));
       if (BLOCKS[key] === 'forest') this.mapObjs.push(this.buildProp('forest', c, r));
     }
   },
@@ -566,34 +566,12 @@ Object.assign(IsoGame.prototype, {
     }
   },
 
-  // [3D PROPS] Registers a baked prop canvas as a texture once, and returns its key (null when not ready).
-  propTex(key, e) {
-    if (!e || !this.textures || typeof this.textures.addCanvas !== 'function') return null;
-    if (!this.textures.exists(key)) this.textures.addCanvas(key, e.canvas);
-    return this.textures.exists(key) ? key : null;
-  },
-
-  // [3D PROPS] A baked prop as an image anchored at (ox, oy) of its canvas, or null while not ready.
-  prop3dImage(key, e, x, y, scale) {
-    const k = this.propTex(key, e);
-    return k ? this.add.image(x, y, k).setOrigin(e.ox, e.oy).setScale(scale) : null;
-  },
-
-  // [3D PROPS] Builds a tree or rock object for tile (c, r) and tags it, so refreshProps3D can rebuild it.
+  // Builds a tree or rock object for tile (c, r).
   buildProp(kind, c, r) {
     const o = kind === 'forest' ? this.drawForest(c, r) : this.drawRock(c, r);
     o.propKind = kind;
     o.propCR = [c, r];
     return o;
-  },
-
-  // [3D PROPS] Once prop_render.js has baked, rebuilds the trees and rocks already on the map in 3D (same tiles, same layout).
-  refreshProps3D() {
-    this.mapObjs = this.mapObjs.map((o) => {
-      if (!o.propKind || o.prop3d) return o;
-      o.destroy();
-      return this.buildProp(o.propKind, o.propCR[0], o.propCR[1]);
-    });
   },
 
   // Trees, cut and baked per tile with a cast shadow to the lower right. Winter pines have snow caps.
@@ -645,34 +623,6 @@ Object.assign(IsoGame.prototype, {
       trees.push(mk(9, side[0], side[1], side[2]));
     }
     trees.sort((a, b) => a.dy - b.dy);
-    // [3D PROPS] Each tree as a baked model image (prop_render.js), anchored at its trunk base; swayForests leans it.
-    const sIdx = this.season || 0,
-      made3d = [];
-    let all3d = typeof PropRender !== 'undefined';
-    for (const t of trees) {
-      const e = all3d ? PropRender.tree(t.sp, sIdx) : null;
-      const im = e
-        ? this.prop3dImage(`p3d_tree_${sIdx}_${t.sp}`, e, p.sx + t.dx, p.sy + t.dy, t.s / PropRender.SPRITE.scale)
-        : null;
-      if (!im) {
-        all3d = false;
-        break;
-      }
-      t.img = im;
-      made3d.push(im);
-    }
-    if (all3d) {
-      g.destroy();
-      const box = this.add.container(0, 0).setDepth(c + r + 1.9);
-      box.add(made3d);
-      box.forestTrees = trees;
-      box.forestP = p;
-      box.forestImgs = true;
-      box.prop3d = true;
-      return box;
-    }
-    for (const im of made3d) im.destroy(); // [3D PROPS] fallback: the 2D trees below
-    for (const t of trees) t.img = null;
     for (const t of trees) this.drawTree(g, t, p.sx + t.dx, p.sy + t.dy);
     // Kept so swayForests() can redraw the trees each frame, swaying from their base.
     g.forestTrees = trees;
@@ -974,48 +924,17 @@ Object.assign(IsoGame.prototype, {
       });
     }
     stones.sort((a, b) => a.dy - b.dy);
-    // [3D PROPS] Each stone as a baked boulder (prop_render.js) standing on its base point; the 2D stones are the fallback.
-    const rockImgs = [];
-    let all3d = typeof PropRender !== 'undefined';
-    for (const st of stones) {
-      const e = all3d ? PropRender.rock(st.kind, st.moss) : null;
-      const im = e
-        ? this.prop3dImage(
-            `p3d_rock_${st.kind}_${st.moss ? 1 : 0}`,
-            e,
-            p.sx + st.dx,
-            p.sy + st.dy,
-            st.sc / PropRender.SPRITE.scale,
-          )
-        : null;
-      if (!im) {
-        all3d = false;
-        break;
-      }
-      rockImgs.push(im);
-    }
-    if (!all3d) {
-      for (const im of rockImgs) im.destroy();
-      rockImgs.length = 0;
-      for (const st of stones) this.drawStone(g, p.sx + st.dx, p.sy + st.dy - st.ry, st);
-    }
-    // A few pebbles lying around the base (2D; in 3D they go on their own layer above the boulders).
-    const pg = all3d ? this.add.graphics() : g;
+    for (const st of stones) this.drawStone(g, p.sx + st.dx, p.sy + st.dy - st.ry, st);
+    // A few pebbles lying around the base .
     for (let k = 0; k < 3; k++) {
       const h = (j) => hash(c, r, 640 + k * 4 + j);
       if (k > 0 && h(0) < 0.4) continue;
       const px = p.sx + (h(1) - 0.5) * 40,
         py = p.sy + 4 + (h(2) - 0.5) * 8,
         rr = 1.4 + h(3) * 1.1;
-      pg.fillStyle(0x3a3a4e, 0.5).fillEllipse(px + 0.5, py + 0.8, rr * 2.2, rr * 1.1);
-      pg.fillStyle(shade(0x8a8c9a, (h(0) - 0.5) * 0.2), 1).fillEllipse(px, py, rr * 2, rr * 1.3);
-      pg.fillStyle(0xf0e2cc, 0.8).fillCircle(px - rr * 0.3, py - rr * 0.3, rr * 0.35);
-    }
-    if (all3d) {
-      const box = this.add.container(0, 0).setDepth(c + r + 1.9);
-      box.add([g, ...rockImgs, pg]);
-      box.prop3d = true;
-      return box;
+      g.fillStyle(0x3a3a4e, 0.5).fillEllipse(px + 0.5, py + 0.8, rr * 2.2, rr * 1.1);
+      g.fillStyle(shade(0x8a8c9a, (h(0) - 0.5) * 0.2), 1).fillEllipse(px, py, rr * 2, rr * 1.3);
+      g.fillStyle(0xf0e2cc, 0.8).fillCircle(px - rr * 0.3, py - rr * 0.3, rr * 0.35);
     }
     return g;
   },

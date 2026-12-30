@@ -58,7 +58,6 @@ class IsoGame extends Phaser.Scene {
     for (let r = 0; r < MAP_R; r++) this.occupied.push(Array(MAP_C).fill(false));
 
     const autoplayPage = typeof location !== 'undefined' && /autoplay/.test(location.search);
-    this.loadEnemySprites();
     this.seasonBase = autoplayPage ? Math.floor(Math.random() * 4) : 0;
     this.setSeason(this.wave || globalThis.Run?.resume?.wave || 0); // a run that goes on opens in its own season
     this.drawBackdrop();
@@ -84,26 +83,8 @@ class IsoGame extends Phaser.Scene {
     this.fxGfx = this.add.graphics().setDepth(600);
     this.buildInterface();
     this.settling = 6; // the forecast and the ruins' price tags come some pictures later, so the first one is not late
-    // 3D towers: bake once (cached by TowerRender), then each tower's static body is drawn as a texture.
-    if (!W3.on && typeof TowerRender !== 'undefined') {
-      this.time.delayedCall(300, () =>
-        TowerRender.init().then((ok) => {
-          if (ok) this.enableBakedTowers();
-        }),
-      );
-    }
-    if (!W3.on && typeof EnemyRender !== 'undefined') this.time.delayedCall(300, () => EnemyRender.init()); // 3D enemy figures
-    // [3D PROPS] Bake the trees and boulders (prop_render.js), then rebuild the map's trees and rocks in 3D.
-    if (!W3.on && typeof PropRender !== 'undefined') {
-      this.time.delayedCall(300, () =>
-        PropRender.init(SEASON_PAL, TREE_SPECIES).then((ok) => {
-          if (ok) this.refreshProps3D();
-        }),
-      );
-    }
     this.setupDepthOfField();
     if (W3.on) this.enterWorld3D(); // the live three.js world (src/world3d) replaces the 2D map drawing
-    if (!W3.on && typeof WorldFX !== 'undefined') WorldFX.attach(this); // three.js light, weather and particle overlay (world_fx.js)
     this.runStats = { built: 0, earned: 0 };
     this.lastBuild = null;
     this.speed = 1;
@@ -237,7 +218,6 @@ class IsoGame extends Phaser.Scene {
 
   // Draws one frame. Every call is a method owned by one module; change the bodies, keep the order.
   drawAll(time) {
-    if (!W3.on && typeof WorldFX !== 'undefined') WorldFX.frame(this);
     if (W3.on) {
       this.drawWorld3DOverlay(time);
       return;
